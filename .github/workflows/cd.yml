@@ -27,7 +27,7 @@ jobs:
       REGISTRY: ${{ vars.GCP_REGION }}-docker.pkg.dev
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Autenticar en Google Cloud
         uses: google-github-actions/auth@v2
