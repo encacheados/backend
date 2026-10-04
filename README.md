@@ -28,6 +28,3 @@ docker build -t trace-backend .
 docker run -p 8080:8080 trace-backend
 ```
 
-## Despliegue
-
-Cada release publicado en GitHub se despliega en Cloud Run con `.github/workflows/cd.yml`, después de pasar el CI. La configuración inicial de GCP está en [docs/GCP-SETUP.md](docs/GCP-SETUP.md).

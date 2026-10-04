@@ -4,7 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
-  workflow_call: # permite que el CD reutilice este CI
+  workflow_call: # permite que el workflow de release reutilice este CI
 
 jobs:
   typecheck:

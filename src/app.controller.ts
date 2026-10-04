@@ -12,7 +12,7 @@ export class AppController {
   getHello(): HelloResponse {
     return {
       message: 'Hola desde el backend',
-      // APP_VERSION la define el pipeline de CD con el tag del release.
+      // APP_VERSION se define como variable de entorno del servicio en Cloud Run.
       version: process.env.APP_VERSION ?? 'dev',
       timestamp: new Date().toISOString(),
     };
