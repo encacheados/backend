@@ -28,6 +28,3 @@ docker build -t trace-backend .
 docker run -p 8080:8080 trace-backend
 ```
 
-## Despliegue
-
-Pendiente hasta tener acceso al proyecto de GCP.
