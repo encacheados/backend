@@ -1,8 +1,10 @@
 generator client {
   provider        = "prisma-client"
   output          = "../src/generated/prisma"
+  moduleFormat    = "cjs"
   previewFeatures = ["partialIndexes"]
 }
+
 
 // En Prisma 7 la URL de conexión va en prisma.config.ts
 datasource db {
