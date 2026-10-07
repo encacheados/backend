@@ -1,0 +1,154 @@
+generator client {
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["partialIndexes"]
+}
+
+// En Prisma 7 la URL de conexión va en prisma.config.ts
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────── Enums ─────────────
+
+enum UserRole {
+  instructor
+  admin
+  collaborator
+
+  @@map("user_role")
+}
+
+enum UserStatus {
+  active
+  inactive
+
+  @@map("user_status")
+}
+
+enum EntityType {
+  user
+  course
+  module
+  team
+  workspace
+
+  @@map("entity_type")
+}
+
+// ───────────── Organización y workspaces ─────────────
+
+model Organization {
+  id   String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name String
+  rut  String? @unique
+
+  workspaces Workspace[]
+
+  @@map("organizations")
+}
+
+model Workspace {
+  id             String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name           String
+  organizationId String @map("organization_id") @db.Uuid
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict, map: "fk_workspaces_organization")
+
+  members     UserWorkspace[]
+  teams       Team[]
+  auditEvents AuditEvent[]
+
+  @@index([organizationId])
+  @@map("workspaces")
+}
+
+// ───────────── Usuarios y membresías ─────────────
+
+model User {
+  id       String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name     String
+  // Único y siempre en minúsculas (garantizado por CHECK en la migración manual)
+  email    String @unique(map: "users_email_unique_idx")
+  rut      String @unique
+  passHash String @map("pass_hash")
+
+  memberships UserWorkspace[]
+
+  @@map("users")
+}
+
+model UserWorkspace {
+  userId        String     @map("user_id") @db.Uuid
+  workspaceId   String     @map("workspace_id") @db.Uuid
+  role          UserRole   @default(collaborator) @map("user_role")
+  status        UserStatus @default(active) @map("user_status")
+  deactivatedAt DateTime?  @map("deactivated_at") @db.Timestamptz
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Restrict, map: "fk_users_workspace_users")
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, map: "fk_users_workspace_workspace")
+
+  teamMemberships TeamUser[]
+  auditEvents     AuditEvent[]
+
+  @@id([userId, workspaceId])
+  @@index([workspaceId])
+  @@map("users_workspaces")
+}
+
+// ───────────── Equipos ─────────────
+
+model Team {
+  id          String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String @map("workspace_id") @db.Uuid
+  name        String
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, map: "fk_teams_workspace")
+
+  members TeamUser[]
+
+  @@unique([workspaceId, name])
+  // Destino de la FK compuesta desde team_users
+  @@unique([id, workspaceId], map: "teams_id_workspace_id_key")
+  @@map("teams")
+}
+
+model TeamUser {
+  teamId      String    @map("team_id") @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  joinedAt    DateTime  @default(now()) @map("joined_at") @db.Timestamptz
+  leftAt      DateTime? @map("left_at") @db.Timestamptz
+
+  // El equipo debe pertenecer a ese workspace...
+  team       Team          @relation(fields: [teamId, workspaceId], references: [id, workspaceId], onDelete: Restrict, map: "fk_team_users_team")
+  // ...y el usuario debe ser miembro de ese mismo workspace
+  membership UserWorkspace @relation(fields: [userId, workspaceId], references: [userId, workspaceId], onDelete: Restrict, map: "fk_team_users_membership")
+
+  @@id([teamId, userId, joinedAt])
+  // Como máximo una membresía activa por usuario y equipo
+  @@unique([teamId, userId], where: { leftAt: null }, map: "team_users_active_unique")
+  @@index([userId, workspaceId])
+  @@map("team_users")
+}
+
+// ───────────── Auditoría ─────────────
+
+model AuditEvent {
+  id           BigInt     @id @default(autoincrement())
+  workspaceId  String     @map("workspace_id") @db.Uuid
+  authorUserId String     @map("author_user_id") @db.Uuid
+  entityType   EntityType @map("entity_type")
+  entityId     String     @map("entity_id") @db.Uuid
+  description  String
+  occurredAt   DateTime   @default(now()) @map("occurred_at") @db.Timestamptz
+
+  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Restrict, map: "fk_audit_events_workspace")
+  // El autor debe ser miembro del workspace donde ocurre el evento
+  author    UserWorkspace @relation(fields: [authorUserId, workspaceId], references: [userId, workspaceId], onDelete: Restrict, map: "fk_audit_events_author")
+
+  @@index([workspaceId, occurredAt(sort: Desc)])
+  @@index([authorUserId, workspaceId])
+  @@index([entityType, entityId])
+  @@map("audit_events")
+}
