@@ -44,6 +44,15 @@ enum VersionStatus {
   @@map("version_status")
 }
 
+enum AssignmentStatus {
+  pending
+  in_progress
+  completed
+  expired
+
+  @@map("assignment_status")
+}
+
 // ───────────── Organización y workspaces ─────────────
 
 model Organization {
@@ -99,6 +108,8 @@ model UserWorkspace {
 
   teamMemberships TeamUser[]
   auditEvents     AuditEvent[]
+  assignments     CourseAssignment[] @relation("AssignmentAssignee")
+  assignmentsMade CourseAssignment[] @relation("AssignmentAssigner")
 
   @@id([userId, workspaceId])
   @@index([workspaceId])
@@ -114,7 +125,8 @@ model Team {
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, map: "fk_teams_workspace")
 
-  members TeamUser[]
+  members     TeamUser[]
+  assignments CourseAssignment[]
 
   @@unique([workspaceId, name])
   // Destino de la FK compuesta desde team_users
@@ -192,8 +204,9 @@ model CourseVersion {
 
   course Course @relation(fields: [courseId], references: [id], onDelete: Restrict, map: "fk_course_versions_course")
 
-  modules   Module[]
-  questions Question[]
+  modules     Module[]
+  questions   Question[]
+  assignments CourseAssignment[]
 
   @@unique([courseId, versionNumber])
   @@map("course_versions")
@@ -255,4 +268,38 @@ model QuestionOption {
   @@unique([questionId], where: { isCorrect: true }, map: "question_options_one_correct_uq")
   @@index([questionId])
   @@map("question_options")
+}
+
+// ───────────── Asignaciones de cursos ─────────────
+
+model CourseAssignment {
+  id              BigInt           @id @default(autoincrement())
+  
+  workspaceId     String           @map("workspace_id") @db.Uuid
+  teamId          String           @map("team_id") @db.Uuid
+  userId          String           @map("user_id") @db.Uuid
+  courseVersionId String           @map("course_version_id") @db.Uuid
+  assignedBy      String           @map("assigned_by") @db.Uuid
+  assignedAt      DateTime         @default(now()) @map("assigned_at") @db.Timestamptz
+  
+  dueAt           DateTime?        @map("due_at") @db.Timestamptz
+  status          AssignmentStatus @default(pending)
+  startedAt       DateTime?        @map("started_at") @db.Timestamptz
+  completedAt     DateTime?        @map("completed_at") @db.Timestamptz
+
+  // El equipo debe pertenecer a ese workspace
+  team          Team          @relation(fields: [teamId, workspaceId], references: [id, workspaceId], onDelete: Restrict, map: "fk_assignments_team")
+  // El usuario asignado debe ser miembro de ese workspace
+  user          UserWorkspace @relation("AssignmentAssignee", fields: [userId, workspaceId], references: [userId, workspaceId], onDelete: Restrict, map: "fk_assignments_user")
+  // Quien asigna también debe ser miembro de ese workspace
+  assigner      UserWorkspace @relation("AssignmentAssigner", fields: [assignedBy, workspaceId], references: [userId, workspaceId], onDelete: Restrict, map: "fk_assignments_assigned_by")
+  courseVersion CourseVersion @relation(fields: [courseVersionId], references: [id], onDelete: Restrict, map: "fk_assignments_course_version")
+
+  // Una sola asignación por usuario y versión de curso
+  @@unique([userId, courseVersionId])
+  @@index([userId, workspaceId])
+  @@index([teamId, workspaceId])
+  @@index([assignedBy, workspaceId])
+  @@index([courseVersionId])
+  @@map("course_assignments")
 }
