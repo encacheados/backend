@@ -1,4 +1,11 @@
+# Folders
 node_modules/
 dist/
 coverage/
-.env
+src/generated/
+
+# Patterns
+*.env
+
+# Specific files
+db_schema_template.sql
