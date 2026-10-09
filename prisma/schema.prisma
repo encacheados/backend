@@ -5,7 +5,6 @@ generator client {
   previewFeatures = ["partialIndexes"]
 }
 
-
 // En Prisma 7 la URL de conexión va en prisma.config.ts
 datasource db {
   provider = "postgresql"
@@ -38,6 +37,14 @@ enum EntityType {
   @@map("entity_type")
 }
 
+enum VersionStatus {
+  draft
+  published
+  retired
+
+  @@map("version_status")
+}
+
 // ───────────── Organización y workspaces ─────────────
 
 model Organization {
@@ -60,6 +67,7 @@ model Workspace {
   members     UserWorkspace[]
   teams       Team[]
   auditEvents AuditEvent[]
+  courses     Course[]
 
   @@index([organizationId])
   @@map("workspaces")
@@ -153,4 +161,38 @@ model AuditEvent {
   @@index([authorUserId, workspaceId])
   @@index([entityType, entityId])
   @@map("audit_events")
+}
+
+// ───────────── Cursos y versiones ─────────────
+
+model Course {
+  id          String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title       String
+  workspaceId String @map("workspace_id") @db.Uuid
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, map: "fk_courses_workspace")
+
+  versions CourseVersion[]
+
+  @@index([workspaceId])
+  @@map("courses")
+}
+
+model CourseVersion {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  courseId      String        @map("course_id") @db.Uuid
+  // Asignado por el trigger trg_course_versions_number (1, 2, 3... por curso).
+  // El default 0 solo permite omitirlo en create(); el trigger siempre lo sobrescribe.
+  versionNumber Int           @default(0) @map("version_number")
+  status        VersionStatus @default(draft)
+  // CHECK 0..100 en migración manual
+  passingScore  Decimal       @default(70) @map("passing_score") @db.Decimal(5, 2)
+  // CHECK > 0 en migración manual
+  maxAttempts   Int?          @map("max_attempts")
+  publishedAt   DateTime?     @map("published_at") @db.Timestamptz
+
+  course Course @relation(fields: [courseId], references: [id], onDelete: Restrict, map: "fk_course_versions_course")
+
+  @@unique([courseId, versionNumber])
+  @@map("course_versions")
 }
