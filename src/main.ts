@@ -1,16 +1,10 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
+import { configureApp } from './app.setup';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
-
-  // Orígenes permitidos para el frontend (separados por coma).
-  const origins = (process.env.CORS_ORIGIN ?? 'http://localhost:5173')
-    .split(',')
-    .map((origin) => origin.trim());
-  app.enableCors({ origin: origins });
-
-  app.setGlobalPrefix('api');
+  configureApp(app);
 
   // Cloud Run inyecta PORT; localmente usamos 8080.
   const port = Number(process.env.PORT ?? 8080);
