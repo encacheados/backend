@@ -192,7 +192,8 @@ model CourseVersion {
 
   course Course @relation(fields: [courseId], references: [id], onDelete: Restrict, map: "fk_course_versions_course")
 
-  modules Module[]
+  modules   Module[]
+  questions Question[]
 
   @@unique([courseId, versionNumber])
   @@map("course_versions")
@@ -226,4 +227,32 @@ model Resource {
 
   @@index([moduleId])
   @@map("resources")
+}
+
+// ───────────── Preguntas y alternativas ─────────────
+
+model Question {
+  id              String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  courseVersionId String @map("course_version_id") @db.Uuid
+  prompt          String
+
+  courseVersion CourseVersion @relation(fields: [courseVersionId], references: [id], onDelete: Restrict, map: "fk_questions_course_version")
+
+  options QuestionOption[]
+
+  @@index([courseVersionId])
+  @@map("questions")
+}
+
+model QuestionOption {
+  id         String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  questionId String  @map("question_id") @db.Uuid
+  content    String
+  isCorrect  Boolean @default(false) @map("is_correct")
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Restrict, map: "fk_question_options_question")
+
+  @@unique([questionId], where: { isCorrect: true }, map: "question_options_one_correct_uq")
+  @@index([questionId])
+  @@map("question_options")
 }
