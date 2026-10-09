@@ -224,6 +224,7 @@ model Module {
   courseVersion CourseVersion @relation(fields: [courseVersionId], references: [id], onDelete: Restrict, map: "fk_modules_course_version")
 
   resources Resource[]
+  progress  ModuleProgress[]
 
   @@unique([courseVersionId, position])
   @@map("modules")
@@ -295,6 +296,9 @@ model CourseAssignment {
   assigner      UserWorkspace @relation("AssignmentAssigner", fields: [assignedBy, workspaceId], references: [userId, workspaceId], onDelete: Restrict, map: "fk_assignments_assigned_by")
   courseVersion CourseVersion @relation(fields: [courseVersionId], references: [id], onDelete: Restrict, map: "fk_assignments_course_version")
 
+  moduleProgress ModuleProgress[]
+  attempts       EvaluationAttempt[]
+
   // Una sola asignación por usuario y versión de curso
   @@unique([userId, courseVersionId])
   @@index([userId, workspaceId])
@@ -302,4 +306,39 @@ model CourseAssignment {
   @@index([assignedBy, workspaceId])
   @@index([courseVersionId])
   @@map("course_assignments")
+}
+
+// ───────────── Progreso y evaluaciones ─────────────
+
+model ModuleProgress {
+  assignmentId BigInt    @map("assignment_id")
+  moduleId     String    @map("module_id") @db.Uuid
+  startedAt    DateTime  @default(now()) @map("started_at") @db.Timestamptz
+  
+  completedAt  DateTime? @map("completed_at") @db.Timestamptz
+
+  assignment CourseAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict, map: "fk_module_progress_assignment")
+  module     Module           @relation(fields: [moduleId], references: [id], onDelete: Restrict, map: "fk_module_progress_module")
+
+  @@id([assignmentId, moduleId])
+  @@index([moduleId])
+  @@map("module_progress")
+}
+
+model EvaluationAttempt {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  assignmentId  BigInt    @map("assignment_id")
+  
+  attemptNumber Int       @default(0) @map("attempt_number")
+  startedAt     DateTime  @default(now()) @map("started_at") @db.Timestamptz
+  
+  submittedAt   DateTime? @map("submitted_at") @db.Timestamptz
+  
+  score         Decimal?  @db.Decimal(5, 2)
+  passed        Boolean?
+
+  assignment CourseAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict, map: "fk_attempts_assignment")
+
+  @@unique([assignmentId, attemptNumber])
+  @@map("evaluation_attempts")
 }
