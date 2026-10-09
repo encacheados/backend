@@ -1,7 +1,6 @@
 generator client {
   provider        = "prisma-client"
   output          = "../src/generated/prisma"
-  moduleFormat    = "cjs"
   previewFeatures = ["partialIndexes"]
 }
 
@@ -193,6 +192,38 @@ model CourseVersion {
 
   course Course @relation(fields: [courseId], references: [id], onDelete: Restrict, map: "fk_course_versions_course")
 
+  modules Module[]
+
   @@unique([courseId, versionNumber])
   @@map("course_versions")
+}
+
+// ───────────── Módulos y recursos ─────────────
+
+model Module {
+  id              String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  courseVersionId String  @map("course_version_id") @db.Uuid
+  title           String
+  instructions    String?
+  position        Int
+
+  courseVersion CourseVersion @relation(fields: [courseVersionId], references: [id], onDelete: Restrict, map: "fk_modules_course_version")
+
+  resources Resource[]
+
+  @@unique([courseVersionId, position])
+  @@map("modules")
+}
+
+model Resource {
+  id          String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  moduleId    String @map("module_id") @db.Uuid
+  mimeType    String @map("mime_type")
+  storagePath String @map("storage_path")
+  contentHash Bytes? @map("content_hash")
+
+  module Module @relation(fields: [moduleId], references: [id], onDelete: Restrict, map: "fk_resources_module")
+
+  @@index([moduleId])
+  @@map("resources")
 }
