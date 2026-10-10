@@ -1,0 +1,39 @@
+# Tests
+
+Hay tres niveles. Cada uno se reconoce por el sufijo del archivo y tiene su propio comando:
+
+| Nivel | Qué prueba | Dónde va el archivo | Comando |
+|---|---|---|---|
+| Unitario | Una clase aislada, con dobles para sus dependencias | `src/`, junto al código: `nombre.spec.ts` | `npm test` |
+| Integración | Un módulo o varias piezas trabajando juntas | `test/integration/nombre.integration-spec.ts` | `npm run test:integration` |
+| E2E | La app completa, solo por HTTP | `test/e2e/nombre.e2e-spec.ts` | `npm run test:e2e` |
+
+Los comandos se corren desde la raíz del repo. El CI corre los tres niveles en cada pull request.
+
+## Agregar un test
+
+Creen el archivo con el sufijo de su nivel en la carpeta que corresponde; no hay que tocar ninguna configuración. Como punto de partida pueden copiar uno existente:
+
+- Unitario: [`src/app.setup.spec.ts`](../src/app.setup.spec.ts)
+- Integración: [`integration/request-logger.integration-spec.ts`](integration/request-logger.integration-spec.ts)
+- E2E: [`e2e/app.e2e-spec.ts`](e2e/app.e2e-spec.ts)
+
+Llevan test unitario los archivos con lógica (controllers, services, middleware, funciones). Los módulos y `main.ts` no: los cubren los tests de integración y e2e.
+
+## Cobertura
+
+| Comando | Qué mide | Reporte |
+|---|---|---|
+| `npm run test:cov` | Solo los unitarios | `coverage/unit/lcov-report/index.html` |
+| `npm run test:cov:all` | Los tres niveles juntos | `coverage/all/lcov-report/index.html` |
+
+El primero muestra si queda lógica sin test unitario; el segundo, si queda código que ningún test ejecuta. La carpeta `coverage/` no se sube al repo.
+
+## Configuración
+
+| Archivo | Para qué |
+|---|---|
+| Bloque `jest` de [`package.json`](../package.json) | Unitarios |
+| [`jest-integration.json`](jest-integration.json) | Integración |
+| [`jest-e2e.json`](jest-e2e.json) | E2E |
+| [`jest-all.json`](jest-all.json) | Los tres niveles juntos, para la cobertura combinada |
