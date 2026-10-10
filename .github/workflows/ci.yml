@@ -31,8 +31,10 @@ jobs:
           cache: npm
       - name: Instalar dependencias
         run: npm ci
-      - name: Correr tests
+      - name: Correr tests unitarios
         run: npm test
+      - name: Correr tests e2e
+        run: npm run test:e2e
 
   build:
     name: Build
