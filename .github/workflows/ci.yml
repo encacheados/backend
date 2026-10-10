@@ -33,6 +33,8 @@ jobs:
         run: npm ci
       - name: Correr tests unitarios
         run: npm test
+      - name: Correr tests de integración
+        run: npm run test:integration
       - name: Correr tests e2e
         run: npm run test:e2e
 
