@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "test:cov": "jest --coverage",
+    "test:cov:all": "jest --config ./test/jest-all.json --coverage",
     "test:integration": "jest --config ./test/jest-integration.json",
     "test:e2e": "jest --config ./test/jest-e2e.json"
   },
@@ -47,7 +48,7 @@
       "!main.ts",
       "!**/*.module.ts"
     ],
-    "coverageDirectory": "../coverage",
+    "coverageDirectory": "../coverage/unit",
     "testEnvironment": "node"
   }
 }
