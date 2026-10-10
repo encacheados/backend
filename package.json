@@ -8,6 +8,7 @@
     "start:dev": "nest start --watch",
     "typecheck": "tsc --noEmit",
     "test": "jest",
+    "test:cov": "jest --coverage",
     "test:integration": "jest --config ./test/jest-integration.json",
     "test:e2e": "jest --config ./test/jest-e2e.json"
   },
@@ -41,6 +42,10 @@
     "transform": {
       "^.+\\.ts$": "ts-jest"
     },
+    "collectCoverageFrom": [
+      "**/*.ts"
+    ],
+    "coverageDirectory": "../coverage",
     "testEnvironment": "node"
   }
 }
