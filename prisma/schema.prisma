@@ -294,6 +294,7 @@ model CourseAssignment {
   user          UserWorkspace @relation("AssignmentAssignee", fields: [userId, workspaceId], references: [userId, workspaceId], onDelete: Restrict, map: "fk_assignments_user")
   // Quien asigna también debe ser miembro de ese workspace
   assigner      UserWorkspace @relation("AssignmentAssigner", fields: [assignedBy, workspaceId], references: [userId, workspaceId], onDelete: Restrict, map: "fk_assignments_assigned_by")
+  // El curso de la versión debe ser de este workspace (trigger trg_course_assignments_workspace, migración manual)
   courseVersion CourseVersion @relation(fields: [courseVersionId], references: [id], onDelete: Restrict, map: "fk_assignments_course_version")
 
   moduleProgress ModuleProgress[]
