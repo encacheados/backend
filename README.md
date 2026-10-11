@@ -41,7 +41,7 @@ El ORM es [Prisma 7](https://www.prisma.io/docs). Estos son los archivos involuc
 |---|---|
 | `prisma/schema.prisma` | Modelos, enums y relaciones: la fuente de verdad del esquema |
 | `prisma/migrations/` | Historial de migraciones SQL. **Se commitea**, porque es lo que se aplica en producción |
-| `prisma.config.ts` | Configuración del CLI de Prisma, incluida la URL de conexión (`DATABASE_URL`) |
+| `prisma.config.ts` | Configuración del CLI de Prisma, incluida la URL de conexión (`DIRECT_URL`) |
 | `docker-compose.yaml` | Contenedor `db` con PostgreSQL 17, la misma versión mayor que en producción |
 | `src/generated/prisma/` | Cliente y tipos generados por Prisma. **No se commitea**: se regenera con `npm run db:generate` |
 
@@ -57,6 +57,7 @@ El valor por defecto apunta al contenedor de Docker Compose:
 
 ```
 DATABASE_URL="postgresql://trace:trace@localhost:5432/trace?schema=public"
+DIRECT_URL="postgresql://trace:trace@localhost:5432/trace?schema=public"
 ```
 
 ### 2. Levantar PostgreSQL
@@ -68,7 +69,7 @@ docker compose ps      # el servicio db debe aparecer "running"
 
 Los datos quedan en el volumen `pgdata`, así que se mantienen aunque reinicies el contenedor.
 
-> Si el puerto 5432 ya está ocupado, por ejemplo por un Postgres instalado en tu máquina, detén ese servicio o cambia el puerto publicado en `docker-compose.yaml` (`"5433:5432"`) y también en `DATABASE_URL`.
+> Si el puerto 5432 ya está ocupado, por ejemplo por un Postgres instalado en tu máquina, detén ese servicio o cambia el puerto publicado en `docker-compose.yaml` (`"5433:5432"`) y también en `DATABASE_URL` y `DIRECT_URL`.
 
 ### 3. Aplicar las migraciones
 
@@ -167,15 +168,57 @@ docker compose down -v # detiene el contenedor y BORRA el volumen pgdata
 
 > `migrate dev` y `migrate reset` son **solo para desarrollo local**: pueden borrar datos. En staging y producción se usa únicamente `db:deploy`.
 
+## Base de datos compartida en Neon
+
+El proyecto de Neon utiliza dos ramas de base de datos:
+
+- `development`: integración y pruebas compartidas del equipo.
+- `production`: entorno productivo. No se aplican cambios manualmente durante el desarrollo.
+
+La base de datos utilizada es `trace_db`. Cada integrante debe acceder a Neon desde su propia cuenta y obtener las conexiones de la rama correspondiente. Las cadenas reales se guardan únicamente en el archivo local `.env` o en el gestor de secretos del entorno; nunca se incluyen en Git.
+
+### Conexiones
+
+Se utilizan dos cadenas de conexión:
+
+```env
+# Conexión con pooling utilizada por el backend
+DATABASE_URL="postgresql://..."
+
+# Conexión directa utilizada por Prisma CLI y las migraciones
+DIRECT_URL="postgresql://..."
+```
+
+En Neon, la conexión pooled se reconoce porque el host contiene `-pooler`. `prisma.config.ts` utiliza `DIRECT_URL`, mientras que la aplicación utiliza `DATABASE_URL`.
+
+### Aplicar las migraciones existentes en `development`
+
+Antes de ejecutar los comandos, se debe comprobar en Neon que las conexiones del `.env` correspondan a la rama `development`.
+
+```bash
+npm run db:validate
+npx prisma migrate status
+npm run db:deploy
+npx prisma migrate status
+npm run db:generate
+```
+
+`db:deploy` aplica únicamente las migraciones pendientes que ya se encuentran en `prisma/migrations/`. No crea migraciones nuevas ni reinicia la base de datos.
+
+No se debe ejecutar `db:migrate` ni `db:reset` sobre las ramas compartidas de Neon. `db:migrate` se utiliza para crear migraciones durante el desarrollo local y `db:reset` elimina los datos antes de volver a aplicar todo el historial.
+
+En producción, `DATABASE_URL` y los demás secretos utilizados por la aplicación se almacenarán en el gestor de secretos del entorno de despliegue. `DIRECT_URL` se entregará únicamente al proceso encargado de aplicar las migraciones, no al servicio normal del backend.
+
 ## Variables de entorno
 
 | Variable | Para qué | Valor por defecto |
 |---|---|---|
-| `DATABASE_URL` | Conexión a PostgreSQL (la usan Prisma y el backend) | sin valor; ver `.env.example` |
+| `DATABASE_URL` | Conexión con pooling utilizada por el backend | sin valor; ver `.env.example` |
 | `PORT` | Puerto del servidor (Cloud Run lo define solo) | `8080` |
 | `CORS_ORIGIN` | Orígenes del frontend permitidos, separados por coma | `http://localhost:5173` |
 | `APP_VERSION` | Versión que muestra `/api/hello` | `dev` |
 | `REQUEST_LOGGING` | `true` registra cada solicitud (método, ruta, status, duración) | apagado |
+| `DIRECT_URL` | Conexión directa utilizada por Prisma CLI y las migraciones | sin valor; ver `.env.example` |
 
 ## Probar la imagen Docker
 
