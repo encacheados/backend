@@ -2,18 +2,176 @@
 
 Backend NestJS del LMS. Por ahora es el walking skeleton: expone `GET /api/hello` y `GET /api/health`. El destino de producción es Cloud Run (GCP).
 
+## Requisitos
+
+| Herramienta | Versión | Para qué |
+|---|---|---|
+| [Node.js](https://nodejs.org/) | 22 (la misma de la imagen Docker) | Correr el backend y el CLI de Prisma |
+| [Docker](https://docs.docker.com/get-docker/) | 24 o superior | Levantar PostgreSQL local y construir la imagen |
+| [Docker Compose](https://docs.docker.com/compose/install/) | v2 (`docker compose`, sin guion) | Orquestar el contenedor de la base de datos |
+
+Para verificar que están instalados:
+
+```bash
+node --version
+docker --version
+docker compose version
+```
+
+> En Linux, si `docker` pide `sudo`, agrega tu usuario al grupo `docker` (`sudo usermod -aG docker $USER`) y vuelve a iniciar sesión.
+
 ## Correr local
 
 ```bash
-npm install        # genera package-lock.json: súbanlo al repo
+npm install        # instala dependencias y genera package-lock.json: súbanlo al repo
+cp .env.example .env
+npm run db:up      # levanta PostgreSQL en Docker
+npm run db:migrate # aplica las migraciones y genera el cliente de Prisma
 npm run start:dev  # http://localhost:8080/api/hello
 npm test
 ```
+
+Cada paso de la base de datos se explica en la sección siguiente.
+
+## Base de datos local (PostgreSQL + Prisma)
+
+El ORM es [Prisma 7](https://www.prisma.io/docs). Estos son los archivos involucrados:
+
+| Archivo | Qué contiene |
+|---|---|
+| `prisma/schema.prisma` | Modelos, enums y relaciones: la fuente de verdad del esquema |
+| `prisma/migrations/` | Historial de migraciones SQL. **Se commitea**, porque es lo que se aplica en producción |
+| `prisma.config.ts` | Configuración del CLI de Prisma, incluida la URL de conexión (`DATABASE_URL`) |
+| `docker-compose.yaml` | Contenedor `db` con PostgreSQL 17, la misma versión mayor que en producción |
+| `src/generated/prisma/` | Cliente y tipos generados por Prisma. **No se commitea**: se regenera con `npm run db:generate` |
+
+### 1. Configurar las variables de entorno
+
+El `.env` va en la **raíz del repo**, no dentro de `src/`:
+
+```bash
+cp .env.example .env
+```
+
+El valor por defecto apunta al contenedor de Docker Compose:
+
+```
+DATABASE_URL="postgresql://trace:trace@localhost:5432/trace?schema=public"
+```
+
+### 2. Levantar PostgreSQL
+
+```bash
+npm run db:up          # equivale a: docker compose up -d db
+docker compose ps      # el servicio db debe aparecer "running"
+```
+
+Los datos quedan en el volumen `pgdata`, así que se mantienen aunque reinicies el contenedor.
+
+> Si el puerto 5432 ya está ocupado, por ejemplo por un Postgres instalado en tu máquina, detén ese servicio o cambia el puerto publicado en `docker-compose.yaml` (`"5433:5432"`) y también en `DATABASE_URL`.
+
+### 3. Aplicar las migraciones
+
+```bash
+npm run db:migrate     # equivale a: prisma migrate dev
+```
+
+Esto aplica todas las migraciones de `prisma/migrations/` sobre la base local y regenera el cliente en `src/generated/prisma/`.
+
+Para comprobar que se aplicaron:
+
+```bash
+npx prisma migrate status
+docker compose exec db psql -U trace -d trace -c '\dt'   # lista las tablas
+```
+
+### 4. Modificar el esquema (crear una migración nueva)
+
+1. Edita `prisma/schema.prisma`.
+2. Crea y aplica la migración con un nombre descriptivo:
+
+   ```bash
+   npx prisma migrate dev --name agrega_cursos
+   ```
+
+3. Revisa el SQL generado en `prisma/migrations/<fecha>_agrega_cursos/migration.sql` y commitéalo junto con el cambio al esquema.
+
+Algunas cosas no se pueden expresar en `schema.prisma`, como los `CHECK` constraints. Para esos casos, crea la migración **sin aplicarla**, agrega el SQL a mano y luego aplícala:
+
+```bash
+npx prisma migrate dev --name mi_cambio --create-only
+# editar prisma/migrations/<fecha>_mi_cambio/migration.sql
+npm run db:migrate
+```
+
+La migración `add_check_constraints_for_user_and_relations` es un ejemplo de este caso.
+
+> **Nunca edites una migración que ya está en `main`.** Si necesitas corregir algo, crea una migración nueva.
+
+### 5. Probar la creación de datos
+
+Las claves foráneas son `ON DELETE RESTRICT` y varias son compuestas, así que los registros deben crearse en este orden:
+
+```
+Organization → Workspace → User → UserWorkspace (membresía) → Team → TeamUser
+                                                            └─→ AuditEvent
+```
+
+- Un `Team` pertenece a un `Workspace`.
+- Un `TeamUser` exige que el usuario sea miembro (`UserWorkspace`) del **mismo** workspace del equipo.
+- Un `AuditEvent` exige que su autor sea miembro del workspace donde ocurre.
+
+Hay dos formas de probarlo.
+
+**Prisma Studio** (interfaz web para ver y editar datos):
+
+```bash
+npm run db:studio      # abre http://localhost:5555
+```
+
+**SQL directo**, útil para comprobar que los `CHECK` y las FK rechazan datos inválidos:
+
+```bash
+docker compose exec db psql -U trace -d trace
+```
+
+```sql
+-- Debe fallar: users_email_lowercase_chk exige el email en minúsculas
+INSERT INTO users (name, email, rut, pass_hash) VALUES ('Ana', 'Ana@Mail.cl', '11111111-1', 'x');
+```
+
+### 6. Reiniciar la base desde cero
+
+```bash
+npm run db:reset       # borra todos los datos y vuelve a aplicar todas las migraciones
+```
+
+Para eliminar también el contenedor y el volumen:
+
+```bash
+npm run db:down        # detiene el contenedor y conserva los datos
+docker compose down -v # detiene el contenedor y BORRA el volumen pgdata
+```
+
+### Scripts disponibles
+
+| Script | Qué hace |
+|---|---|
+| `npm run db:up` | Levanta el contenedor de PostgreSQL |
+| `npm run db:down` | Detiene el contenedor y conserva los datos |
+| `npm run db:migrate` | `prisma migrate dev`: crea y aplica migraciones en local |
+| `npm run db:generate` | Regenera el cliente y los tipos en `src/generated/prisma/` |
+| `npm run db:reset` | Borra la base local y reaplica todas las migraciones |
+| `npm run db:deploy` | `prisma migrate deploy`: solo aplica las migraciones pendientes. Es el comando de CI y producción |
+| `npm run db:studio` | Abre Prisma Studio |
+
+> `migrate dev` y `migrate reset` son **solo para desarrollo local**: pueden borrar datos. En staging y producción se usa únicamente `db:deploy`.
 
 ## Variables de entorno
 
 | Variable | Para qué | Valor por defecto |
 |---|---|---|
+| `DATABASE_URL` | Conexión a PostgreSQL (la usan Prisma y el backend) | sin valor; ver `.env.example` |
 | `PORT` | Puerto del servidor (Cloud Run lo define solo) | `8080` |
 | `CORS_ORIGIN` | Orígenes del frontend permitidos, separados por coma | `http://localhost:5173` |
 | `APP_VERSION` | Versión que muestra `/api/hello` | `dev` |
@@ -27,4 +185,3 @@ Es la misma imagen que se desplegará en Cloud Run:
 docker build -t trace-backend .
 docker run -p 8080:8080 trace-backend
 ```
-

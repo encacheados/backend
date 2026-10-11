@@ -1,9 +1,8 @@
 import { Module } from '@nestjs/common';
-import { AppController } from './app.controller';
-import { RequestLoggerModule } from './request-logger/request-logger.module';
+import { HealthModule } from './health/health.module';
+import { RequestLoggerModule } from './common/request-logger/request-logger.module';
 
 @Module({
-  imports: [RequestLoggerModule],
-  controllers: [AppController],
+  imports: [HealthModule, RequestLoggerModule],
 })
 export class AppModule {}

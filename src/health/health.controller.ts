@@ -7,7 +7,7 @@ export interface HelloResponse {
 }
 
 @Controller()
-export class AppController {
+export class HealthController {
   @Get('hello')
   getHello(): HelloResponse {
     return {

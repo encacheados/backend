@@ -1,14 +1,14 @@
 import { Test } from '@nestjs/testing';
-import { AppController } from './app.controller';
+import { HealthController } from './health.controller';
 
-describe('AppController', () => {
-  let controller: AppController;
+describe('HealthController', () => {
+  let controller: HealthController;
 
   beforeEach(async () => {
     const moduleRef = await Test.createTestingModule({
-      controllers: [AppController],
+      controllers: [HealthController],
     }).compile();
-    controller = moduleRef.get(AppController);
+    controller = moduleRef.get(HealthController);
   });
 
   it('responde el saludo con la versión desplegada', () => {
