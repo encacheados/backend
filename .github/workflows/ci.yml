@@ -31,12 +31,22 @@ jobs:
           cache: npm
       - name: Instalar dependencias
         run: npm ci
-      - name: Correr tests unitarios
-        run: npm test
-      - name: Correr tests de integración
-        run: npm run test:integration
-      - name: Correr tests e2e
-        run: npm run test:e2e
+      - name: Correr tests unitarios (cobertura mínima 75 %)
+        run: npm run test:cov
+      # Corre los tres niveles juntos; incluye integración y e2e. Sin umbral: solo reporta.
+      - name: Correr todos los niveles con cobertura combinada
+        if: ${{ !cancelled() }}
+        run: npm run test:cov:all
+      - name: Publicar resumen de cobertura
+        if: ${{ !cancelled() }}
+        run: node .github/scripts/coverage-summary.js >> "$GITHUB_STEP_SUMMARY"
+      - name: Subir reporte de cobertura
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: coverage
+          path: coverage/
+          if-no-files-found: ignore
 
   build:
     name: Build

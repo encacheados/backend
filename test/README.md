@@ -8,7 +8,7 @@ Hay tres niveles. Cada uno se reconoce por el sufijo del archivo y tiene su prop
 | Integración | Un módulo o varias piezas trabajando juntas | `test/integration/nombre.integration-spec.ts` | `npm run test:integration` |
 | E2E | La app completa, solo por HTTP | `test/e2e/nombre.e2e-spec.ts` | `npm run test:e2e` |
 
-Los comandos se corren desde la raíz del repo. El CI corre los tres niveles en cada pull request.
+Los comandos se corren desde la raíz del repo. El CI corre los tres niveles en cada pull request y mide su cobertura.
 
 ## Agregar un test
 
@@ -28,6 +28,17 @@ Llevan test unitario los archivos con lógica (controllers, services, middleware
 | `npm run test:cov:all` | Los tres niveles juntos | `coverage/all/lcov-report/index.html` |
 
 El primero muestra si queda lógica sin test unitario; el segundo, si queda código que ningún test ejecuta. La carpeta `coverage/` no se sube al repo.
+
+### Cobertura mínima
+
+`npm run test:cov` falla si la cobertura de los unitarios baja de 75 % en statements, branches, functions o lines. El umbral está en `coverageThreshold`, en el bloque `jest` de [`package.json`](../package.json). `npm test` no lo aplica, y la cobertura combinada no tiene umbral: solo informa.
+
+### En el CI
+
+El job `Tests` corre los dos comandos, así que un pull request con menos de 75 % en los unitarios no pasa. En la página del run quedan:
+
+- un resumen con los porcentajes de los unitarios y de la cobertura combinada;
+- el artifact `coverage`, con los reportes HTML de ambos para revisar archivo por archivo.
 
 ## Configuración
 
