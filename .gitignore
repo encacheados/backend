@@ -3,6 +3,8 @@ node_modules/
 dist/
 coverage/
 src/generated/
+.vscode/
+.docs/
 
 # Patterns
 *.env
