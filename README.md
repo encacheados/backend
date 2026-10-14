@@ -31,6 +31,9 @@ npm run start:dev  # http://localhost:8080/api/hello
 npm test
 ```
 
+## Tests
+
+Hay tests unitarios, de integración y e2e. Los comandos y cómo agregar uno nuevo están en [test/README.md](test/README.md).
 Cada paso de la base de datos se explica en la sección siguiente.
 
 ## Base de datos local (PostgreSQL + Prisma)

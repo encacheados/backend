@@ -1,0 +1,13 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "rootDir": "..",
+  "roots": ["<rootDir>/src", "<rootDir>/test"],
+  "testRegex": ".*\\.(spec|integration-spec|e2e-spec)\\.ts$",
+  "transform": {
+    "^.+\\.ts$": "ts-jest"
+  },
+  "collectCoverageFrom": ["src/**/*.ts", "!src/main.ts"],
+  "coverageDirectory": "coverage/all",
+  "coverageReporters": ["text", "lcov", "json-summary"],
+  "testEnvironment": "node"
+}
