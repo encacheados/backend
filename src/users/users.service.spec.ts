@@ -78,6 +78,58 @@ describe('UsersService', () => {
     });
   });
 
+  describe('findOrCreate', () => {
+    it('crea el usuario si el email no está registrado', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      prisma.user.create.mockResolvedValue(user);
+
+      await expect(service.findOrCreate(dto)).resolves.toEqual(user);
+      expect(prisma.user.create).toHaveBeenCalled();
+    });
+
+    it('devuelve el usuario existente sin crearlo ni cambiar su contraseña', async () => {
+      prisma.user.findUnique.mockResolvedValue(user);
+
+      await expect(service.findOrCreate({ ...dto, name: 'Otro nombre' })).resolves.toEqual(user);
+      expect(prisma.user.create).not.toHaveBeenCalled();
+      expect(bcrypt.hash).not.toHaveBeenCalled();
+    });
+
+    it('responde 409 si el email existe con otro rut', async () => {
+      prisma.user.findUnique.mockResolvedValue({ ...user, rut: '11111111-1' });
+
+      await expect(service.findOrCreate(dto)).rejects.toThrow(
+        new ConflictException('El rut no coincide con el del usuario registrado con ese email'),
+      );
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('usa el cliente de la transacción recibida', async () => {
+      const tx = { user: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn() } };
+      tx.user.create.mockResolvedValue(user);
+
+      await service.findOrCreate(dto, tx as unknown as Prisma.TransactionClient);
+      expect(tx.user.create).toHaveBeenCalled();
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('findCredentialsByEmail', () => {
+    it('selecciona solo el id y el hash de la contraseña', async () => {
+      prisma.user.findUnique.mockResolvedValue({ id, passHash: 'hash' });
+
+      await expect(service.findCredentialsByEmail('ana@mail.cl')).resolves.toEqual({
+        id,
+        passHash: 'hash',
+      });
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { email: 'ana@mail.cl' },
+        select: { id: true, passHash: true },
+      });
+    });
+  });
+
   describe('findAll', () => {
     it('devuelve la página pedida junto al total', async () => {
       prisma.user.findMany.mockReturnValue('findMany');
@@ -92,6 +144,14 @@ describe('UsersService', () => {
         expect.objectContaining({ skip: 10, take: 5 }),
       );
       expect(prisma.$transaction).toHaveBeenCalledWith(['findMany', 'count']);
+    });
+  });
+
+  describe('findById', () => {
+    it('devuelve null si no existe en vez de lanzar un error', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+
+      await expect(service.findById(id)).resolves.toBeNull();
     });
   });
 

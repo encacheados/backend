@@ -1,6 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
-import { Prisma } from '../generated/prisma/client';
+import { Prisma, User } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError, violatedConstraint } from '../prisma/prisma-errors';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
@@ -19,6 +19,8 @@ const USER_SELECT = {
 
 export type UserResponse = Prisma.UserGetPayload<{ select: typeof USER_SELECT }>;
 
+export type UserCredentials = Pick<User, 'id' | 'passHash'>;
+
 export interface UserList {
   items: UserResponse[];
   total: number;
@@ -34,17 +36,39 @@ const UNIQUE_FIELDS: Record<string, string> = {
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(dto: CreateUserDto): Promise<UserResponse> {
+  async create(
+    dto: CreateUserDto,
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<UserResponse> {
     const { password, ...data } = dto;
     try {
       const passHash = await bcrypt.hash(password, SALT_ROUNDS);
-      return await this.prisma.user.create({
+      return await db.user.create({
         data: { ...data, passHash},
         select: USER_SELECT,
       });
     } catch (error) {
       throw this.translateError(error);
     }
+  }
+
+  async findOrCreate(
+    dto: CreateUserDto,
+    db: Prisma.TransactionClient = this.prisma,
+  ): Promise<UserResponse> {
+    const existing = await db.user.findUnique({ where: { email: dto.email }, select: USER_SELECT });
+    if (!existing) return this.create(dto, db);
+    if (existing.rut !== dto.rut) {
+      throw new ConflictException('El rut no coincide con el del usuario registrado con ese email');
+    }
+    return existing;
+  }
+
+  findCredentialsByEmail(email: string): Promise<UserCredentials | null> {
+    return this.prisma.user.findUnique({
+      where: { email },
+      select: { id: true, passHash: true },
+    });
   }
 
   async findAll({ skip, take }: ListUsersQueryDto): Promise<UserList> {
@@ -60,8 +84,12 @@ export class UsersService {
     return { items, total };
   }
 
+  findById(id: string): Promise<UserResponse | null> {
+    return this.prisma.user.findUnique({ where: { id }, select: USER_SELECT });
+  }
+
   async findOneById(id: string): Promise<UserResponse> {
-    const user = await this.prisma.user.findUnique({ where: { id }, select: USER_SELECT });
+    const user = await this.findById(id);
     if (!user) throw this.notFound(id);
     return user;
   }
