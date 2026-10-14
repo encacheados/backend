@@ -2,7 +2,7 @@ import { Controller, Get, Logger } from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import { RequestLoggerModule } from '../../src/request-logger/request-logger.module';
+import { RequestLoggerModule } from '../../src/common/request-logger/request-logger.module';
 
 @Controller()
 class PingController {

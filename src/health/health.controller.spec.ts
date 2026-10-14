@@ -1,15 +1,15 @@
 import { Test } from '@nestjs/testing';
-import { AppController } from './app.controller';
+import { HealthController } from './health.controller';
 
-describe('AppController', () => {
-  let controller: AppController;
+describe('HealthController', () => {
+  let controller: HealthController;
 
   beforeEach(async () => {
     delete process.env.APP_VERSION;
     const moduleRef = await Test.createTestingModule({
-      controllers: [AppController],
+      controllers: [HealthController],
     }).compile();
-    controller = moduleRef.get(AppController);
+    controller = moduleRef.get(HealthController);
   });
 
   afterEach(() => {
