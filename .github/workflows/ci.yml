@@ -16,6 +16,8 @@ jobs:
           cache: npm
       - name: Instalar dependencias
         run: npm ci
+      - name: Generar cliente prisma
+        run: npm run db:generate
       - name: Verificar tipos
         run: npm run typecheck
 
@@ -31,6 +33,8 @@ jobs:
           cache: npm
       - name: Instalar dependencias
         run: npm ci
+      - name: Generar cliente prisma
+        run: npm run db:generate
       - name: Correr tests
         run: npm test
 
@@ -46,6 +50,8 @@ jobs:
           cache: npm
       - name: Instalar dependencias
         run: npm ci
+      - name: Generar cliente prisma
+        run: npm run db:generate
       - name: Compilar
         run: npm run build
       - name: Construir imagen Docker
