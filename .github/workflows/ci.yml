@@ -4,10 +4,16 @@ on:
   pull_request:
   workflow_call: # permite que el workflow de release reutilice este CI
 
+env:
+  DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+  DIRECT_URL: postgresql://ci:ci@localhost:5432/ci
+  JWT_SECRET: test-secret
+
 jobs:
   typecheck:
     name: Typecheck
     runs-on: ubuntu-latest
+    
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -16,6 +22,8 @@ jobs:
           cache: npm
       - name: Instalar dependencias
         run: npm ci
+      - name: Generar cliente prisma
+        run: npm run db:generate
       - name: Verificar tipos
         run: npm run typecheck
 
@@ -31,6 +39,10 @@ jobs:
           cache: npm
       - name: Instalar dependencias
         run: npm ci
+      - name: Generar cliente prisma
+        run: npm run db:generate
+      - name: Correr tests
+        run: npm test
       - name: Correr tests unitarios (cobertura mínima 75 %)
         run: npm run test:cov
       # Corre los tres niveles juntos; incluye integración y e2e. Sin umbral: solo reporta.
@@ -60,6 +72,8 @@ jobs:
           cache: npm
       - name: Instalar dependencias
         run: npm ci
+      - name: Generar cliente prisma
+        run: npm run db:generate
       - name: Compilar
         run: npm run build
       - name: Construir imagen Docker
