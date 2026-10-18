@@ -4,6 +4,7 @@
 // Entradas (variables de entorno):
 //   RESULT_SEMGREP, RESULT_TYPECHECK, RESULT_TEST, RESULT_BUILD  resultado de cada job
 //   SEMGREP_JSON  ruta al semgrep.json descargado del artifact (opcional)
+//   HEAD_SHA      último commit de la rama del PR (opcional)
 //   GITHUB_SHA, GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID  los define GitHub Actions
 const fs = require('fs');
 const path = require('path');
@@ -15,7 +16,8 @@ const MAX_HALLAZGOS = 20;
 
 const env = process.env;
 const repoUrl = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}`;
-const sha = env.GITHUB_SHA || '';
+// En PRs, GITHUB_SHA es el merge temporal; HEAD_SHA es el último commit de la rama
+const sha = env.HEAD_SHA || env.GITHUB_SHA || '';
 
 const checks = [
   { nombre: 'Semgrep', resultado: env.RESULT_SEMGREP },
