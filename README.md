@@ -231,3 +231,47 @@ Es la misma imagen que se desplegará en Cloud Run:
 docker build -t trace-backend .
 docker run -p 8080:8080 trace-backend
 ```
+
+## CI y revisión de PRs
+
+El CI (`.github/workflows/ci.yml`) corre en cada PR y antes de cada release en `main`:
+
+| Job | Qué revisa |
+|---|---|
+| Semgrep | Análisis estático de seguridad. En PRs solo reporta los hallazgos **nuevos** que trae el PR |
+| Typecheck | `npm run typecheck` |
+| Tests | Tests unitarios (cobertura mínima 75 %) y los tres niveles con cobertura combinada |
+| Build | Compila y construye la imagen Docker |
+| Comentario en el PR | El bot de PR, ver más abajo |
+
+### Bot de PR
+
+Al terminar el CI, `github-actions[bot]` publica un comentario en el PR con:
+
+- el estado de cada job,
+- los hallazgos nuevos de Semgrep, con link a la línea,
+- la cobertura de los tests.
+
+Hay un solo comentario por PR: en cada push se actualiza, no se crea otro. Lo arma `.github/scripts/pr-comment.js`. Si el bot falla, el CI no falla.
+
+### Semgrep
+
+Para correrlo en local, instálalo con [pipx](https://pipx.pypa.io/) (`pipx install semgrep`) y ejecuta:
+
+```bash
+semgrep scan --metrics=off \
+  --config p/default --config p/typescript --config p/nodejs \
+  --config p/jwt --config p/secrets --config p/dockerfile --config p/github-actions
+```
+
+Los archivos excluidos están en `.semgrepignore` (tests, migraciones y lo que ignora git).
+
+Si un hallazgo es un falso positivo, silencia **solo esa regla** en la línea anterior y explica por qué:
+
+```js
+// `carpeta` sale de una constante, no de input externo.
+// nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+const archivo = path.join(__dirname, carpeta);
+```
+
+El ID de la regla aparece en el comentario del bot y en la salida de Semgrep.
