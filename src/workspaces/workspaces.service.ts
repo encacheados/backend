@@ -1,9 +1,15 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { EntityType, Prisma, UserStatus } from '../generated/prisma/client';
+import { EntityType, Prisma, UserRole, UserStatus } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { PrismaService } from '../prisma/prisma.service';
 import { UserResponse, UsersService } from '../users/users.service';
 import { AddMemberDto, InvitableRole } from './dto/add-member.dto';
+
+export interface UserWorkspaceSummary {
+  id: string;
+  name: string;
+  role: UserRole;
+}
 
 @Injectable()
 export class WorkspacesService {
@@ -11,6 +17,15 @@ export class WorkspacesService {
     private readonly prisma: PrismaService,
     private readonly usersService: UsersService,
   ) {}
+
+  async listForUser(userId: string): Promise<UserWorkspaceSummary[]> {
+    const memberships = await this.prisma.userWorkspace.findMany({
+      where: { userId, status: UserStatus.active },
+      select: { role: true, workspace: { select: { id: true, name: true } } },
+      orderBy: { workspace: { name: 'asc' } },
+    });
+    return memberships.map(({ role, workspace }) => ({ ...workspace, role }));
+  }
 
   async addMember(
     workspaceId: string,

@@ -15,7 +15,10 @@ describe('WorkspacesService', () => {
     userWorkspace: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
     auditEvent: { create: jest.fn() },
   };
-  const prisma = { $transaction: jest.fn() };
+  const prisma = {
+    userWorkspace: { findMany: jest.fn() },
+    $transaction: jest.fn(),
+  };
   const usersService = { findOrCreate: jest.fn() };
 
   const userId = '3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70';
@@ -40,6 +43,27 @@ describe('WorkspacesService', () => {
       ],
     }).compile();
     service = moduleRef.get(WorkspacesService);
+  });
+
+  describe('listForUser', () => {
+    it('devuelve los workspaces activos del usuario con su rol', async () => {
+      prisma.userWorkspace.findMany.mockResolvedValue([
+        { role: 'admin', workspace: { id: workspaceId, name: 'Ventas' } },
+      ]);
+
+      await expect(service.listForUser(userId)).resolves.toEqual([
+        { id: workspaceId, name: 'Ventas', role: 'admin' },
+      ]);
+      expect(prisma.userWorkspace.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { userId, status: 'active' } }),
+      );
+    });
+
+    it('devuelve una lista vacía si el usuario no tiene workspaces', async () => {
+      prisma.userWorkspace.findMany.mockResolvedValue([]);
+
+      await expect(service.listForUser(userId)).resolves.toEqual([]);
+    });
   });
 
   describe('addMember', () => {
