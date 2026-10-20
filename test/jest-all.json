@@ -9,5 +9,6 @@
   "collectCoverageFrom": ["src/**/*.ts", "!src/main.ts"],
   "coverageDirectory": "coverage/all",
   "coverageReporters": ["text", "lcov", "json-summary"],
+  "setupFiles": ["dotenv/config"],
   "testEnvironment": "node"
 }
