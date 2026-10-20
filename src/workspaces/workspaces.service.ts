@@ -2,6 +2,7 @@ import { ConflictException, Injectable } from '@nestjs/common';
 import { EntityType, Prisma, UserRole, UserStatus } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { PrismaService } from '../prisma/prisma.service';
+import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
 import { UserResponse, UsersService } from '../users/users.service';
 import { AddMemberDto, InvitableRole } from './dto/add-member.dto';
 
@@ -15,6 +16,7 @@ export interface UserWorkspaceSummary {
 export class WorkspacesService {
   constructor(
     private readonly prisma: PrismaService,
+    @InjectTenantPrisma() private readonly tenantPrisma: TenantPrismaClient,
     private readonly usersService: UsersService,
   ) {}
 
@@ -34,7 +36,7 @@ export class WorkspacesService {
   ): Promise<UserResponse> {
     const { role, ...userData } = dto;
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.tenantPrisma.$transaction(async (tx) => {
         const user = await this.usersService.findOrCreate(userData, tx);
         await this.activateMembership(tx, user.id, workspaceId, role);
         await tx.auditEvent.create({

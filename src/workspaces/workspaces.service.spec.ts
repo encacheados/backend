@@ -2,6 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { TENANT_PRISMA } from '../prisma/tenant-prisma';
 import { UsersService } from '../users/users.service';
 import { WorkspacesService } from './workspaces.service';
 
@@ -15,10 +16,8 @@ describe('WorkspacesService', () => {
     userWorkspace: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
     auditEvent: { create: jest.fn() },
   };
-  const prisma = {
-    userWorkspace: { findMany: jest.fn() },
-    $transaction: jest.fn(),
-  };
+  const prisma = { userWorkspace: { findMany: jest.fn() } };
+  const tenantPrisma = { $transaction: jest.fn() };
   const usersService = { findOrCreate: jest.fn() };
 
   const userId = '3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70';
@@ -31,7 +30,7 @@ describe('WorkspacesService', () => {
 
   beforeEach(async () => {
     jest.resetAllMocks();
-    prisma.$transaction.mockImplementation((callback: (client: typeof tx) => unknown) =>
+    tenantPrisma.$transaction.mockImplementation((callback: (client: typeof tx) => unknown) =>
       callback(tx),
     );
     usersService.findOrCreate.mockResolvedValue(user);
@@ -39,6 +38,7 @@ describe('WorkspacesService', () => {
       providers: [
         WorkspacesService,
         { provide: PrismaService, useValue: prisma },
+        { provide: TENANT_PRISMA, useValue: tenantPrisma },
         { provide: UsersService, useValue: usersService },
       ],
     }).compile();
@@ -119,7 +119,7 @@ describe('WorkspacesService', () => {
     });
 
     it('responde 409 si otra invitación simultánea creó la membresía', async () => {
-      prisma.$transaction.mockRejectedValue(prismaError('P2002'));
+      tenantPrisma.$transaction.mockRejectedValue(prismaError('P2002'));
 
       await expect(service.addMember(workspaceId, adminId, dto)).rejects.toThrow(
         new ConflictException('El usuario ya es miembro del workspace'),
