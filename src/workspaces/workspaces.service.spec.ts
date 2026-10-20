@@ -15,10 +15,7 @@ describe('WorkspacesService', () => {
     userWorkspace: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
     auditEvent: { create: jest.fn() },
   };
-  const prisma = {
-    userWorkspace: { findUnique: jest.fn() },
-    $transaction: jest.fn(),
-  };
+  const prisma = { $transaction: jest.fn() };
   const usersService = { findOrCreate: jest.fn() };
 
   const userId = '3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70';
@@ -43,35 +40,6 @@ describe('WorkspacesService', () => {
       ],
     }).compile();
     service = moduleRef.get(WorkspacesService);
-  });
-
-  describe('isActiveAdmin', () => {
-    it('es verdadero para un administrador activo', async () => {
-      prisma.userWorkspace.findUnique.mockResolvedValue({ role: 'admin', status: 'active' });
-
-      await expect(service.isActiveAdmin(adminId, workspaceId)).resolves.toBe(true);
-      expect(prisma.userWorkspace.findUnique).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { userId_workspaceId: { userId: adminId, workspaceId } } }),
-      );
-    });
-
-    it('es falso para un administrador inactivo', async () => {
-      prisma.userWorkspace.findUnique.mockResolvedValue({ role: 'admin', status: 'inactive' });
-
-      await expect(service.isActiveAdmin(adminId, workspaceId)).resolves.toBe(false);
-    });
-
-    it('es falso para un instructor o colaborador', async () => {
-      prisma.userWorkspace.findUnique.mockResolvedValue({ role: 'instructor', status: 'active' });
-
-      await expect(service.isActiveAdmin(adminId, workspaceId)).resolves.toBe(false);
-    });
-
-    it('es falso si no es miembro o el workspace no existe', async () => {
-      prisma.userWorkspace.findUnique.mockResolvedValue(null);
-
-      await expect(service.isActiveAdmin(adminId, workspaceId)).resolves.toBe(false);
-    });
   });
 
   describe('addMember', () => {

@@ -1,5 +1,5 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { EntityType, Prisma, UserRole, UserStatus } from '../generated/prisma/client';
+import { EntityType, Prisma, UserStatus } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { PrismaService } from '../prisma/prisma.service';
 import { UserResponse, UsersService } from '../users/users.service';
@@ -11,14 +11,6 @@ export class WorkspacesService {
     private readonly prisma: PrismaService,
     private readonly usersService: UsersService,
   ) {}
-
-  async isActiveAdmin(userId: string, workspaceId: string): Promise<boolean> {
-    const membership = await this.prisma.userWorkspace.findUnique({
-      where: { userId_workspaceId: { userId, workspaceId } },
-      select: { role: true, status: true },
-    });
-    return membership?.role === UserRole.admin && membership.status === UserStatus.active;
-  }
 
   async addMember(
     workspaceId: string,
