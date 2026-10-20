@@ -31,6 +31,19 @@ jobs:
     name: Tests
     needs: typecheck
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -41,6 +54,8 @@ jobs:
         run: npm ci
       - name: Generar cliente prisma
         run: npm run db:generate
+      - name: Aplicar migraciones
+        run: npm run db:deploy
       - name: Correr tests
         run: npm test
       - name: Correr tests unitarios (cobertura mínima 75 %)
