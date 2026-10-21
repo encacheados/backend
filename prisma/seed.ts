@@ -1,43 +1,38 @@
 import 'dotenv/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import * as bcrypt from 'bcrypt';
-import { PrismaClient, UserRole } from '../src/generated/prisma/client';
+import { PrismaClient } from '../src/generated/prisma/client';
+import { loadSeedData } from './seed/seed-data';
+import { SeedSummary, seedPlatform } from './seed/seed-platform';
 
-const ADMIN = {
-  name: 'Admin',
-  email: 'admin@trace.cl',
-  rut: '11111111-1',
-  password: 'admin12345',
-};
+const SALT_ROUNDS = 12;
+
+function printSummary({ created, updated, unchanged }: SeedSummary): void {
+  const section = (title: string, lines: string[]) =>
+    lines.length > 0 && console.log(`\n${title} (${lines.length}):\n  ${lines.join('\n  ')}`);
+  section('Creado', created);
+  section('Actualizado', updated);
+  section('Sin cambios', unchanged);
+}
 
 async function main(): Promise<void> {
+  const password = process.env.SEED_ADMIN_PASSWORD;
+  if (!password) throw new Error('Define SEED_ADMIN_PASSWORD con la contraseña inicial de los admins');
+
+  const data = loadSeedData();
   const prisma = new PrismaClient({
     adapter: new PrismaPg({ connectionString: process.env.DIRECT_URL }),
   });
 
-  await prisma.user.upsert({
-    where: { email: ADMIN.email },
-    update: {},
-    create: {
-      name: ADMIN.name,
-      email: ADMIN.email,
-      rut: ADMIN.rut,
-      passHash: await bcrypt.hash(ADMIN.password, 12),
-      memberships: {
-        create: {
-          role: UserRole.admin,
-          workspace: {
-            create: {
-              name: 'Workspace inicial',
-              organization: { create: { name: 'Organización inicial' } },
-            },
-          },
-        },
-      },
-    },
-  });
-
-  await prisma.$disconnect();
+  try {
+    const summary = await seedPlatform(prisma, data, await bcrypt.hash(password, SALT_ROUNDS));
+    printSummary(summary);
+  } finally {
+    await prisma.$disconnect();
+  }
 }
 
-void main();
+main().catch((error: Error) => {
+  console.error(`\nEl seed falló y no se guardó ningún cambio.\n${error.message}`);
+  process.exitCode = 1;
+});

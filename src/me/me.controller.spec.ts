@@ -2,7 +2,7 @@ import { Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { SKIP_TENANT_KEY } from '../common/tenant/skip-tenant.decorator';
 import { MeController } from './me.controller';
-import { WorkspacesService } from './workspaces.service';
+import { WorkspacesService } from '../workspaces/workspaces.service';
 
 describe('MeController', () => {
   let controller: MeController;

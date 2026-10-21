@@ -3,8 +3,6 @@ import { getCurrentWorkspaceId } from '../common/tenant/tenant-context';
 import { Prisma, PrismaClient } from '../generated/prisma/client';
 import { PrismaService } from './prisma.service';
 
-// Modelos con columna workspace_id propia. Los que llegan al workspace por una
-// relación (CourseVersion, Module, ...) aún no se filtran.
 export const TENANT_MODELS: ReadonlySet<string> = new Set([
   'UserWorkspace',
   'Team',
