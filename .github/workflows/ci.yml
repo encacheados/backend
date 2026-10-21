@@ -4,6 +4,9 @@ on:
   pull_request:
   workflow_call: # permite que el workflow de release reutilice este CI
 
+permissions:
+  contents: read
+
 env:
   DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
   DIRECT_URL: postgresql://ci:ci@localhost:5432/ci
@@ -32,7 +35,7 @@ jobs:
           BASELINE=""
           if [ -n "$BASE_SHA" ]; then BASELINE="--baseline-commit $BASE_SHA"; fi
           semgrep scan --metrics=off --error $BASELINE $(printf -- '--config %s ' $SEMGREP_RULES) \
-            --text-output semgrep.txt
+            --text-output semgrep.txt --json-output semgrep.json
       - name: Publicar resumen de Semgrep
         if: ${{ !cancelled() }}
         run: |
@@ -43,6 +46,14 @@ jobs:
             if [ -s semgrep.txt ]; then cat semgrep.txt; else echo 'Sin hallazgos.'; fi
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Subir resultado de Semgrep
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: semgrep
+          path: semgrep.json
+          if-no-files-found: ignore
+          retention-days: 7
 
   typecheck:
     name: Typecheck
@@ -112,3 +123,55 @@ jobs:
         run: npm run build
       - name: Construir imagen Docker
         run: docker build -t trace-backend:ci .
+
+  # Bot de PR: publica (o actualiza) un comentario con el resultado de los checks
+  pr-comment:
+    name: Comentario en el PR
+    needs: [semgrep, typecheck, test, build]
+    # Corre aunque algún job falle; desde release.yml (push a main) se omite
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    # El comentario es informativo: si el bot falla, el CI no falla
+    continue-on-error: true
+    permissions:
+      contents: read
+      pull-requests: write
+    # Evita que dos pushes seguidos creen dos comentarios
+    concurrency:
+      group: pr-comment-${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Descargar resultado de Semgrep
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: semgrep
+          path: artifacts/semgrep
+      - name: Descargar cobertura
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: coverage
+          path: coverage
+      - name: Armar comentario
+        env:
+          RESULT_SEMGREP: ${{ needs.semgrep.result }}
+          RESULT_TYPECHECK: ${{ needs.typecheck.result }}
+          RESULT_TEST: ${{ needs.test.result }}
+          RESULT_BUILD: ${{ needs.build.result }}
+          SEMGREP_JSON: artifacts/semgrep/semgrep.json
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node .github/scripts/pr-comment.js > comment.md
+      - name: Publicar o actualizar comentario
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          COMMENT_ID=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- trace-pr-bot -->"))) | .id' \
+            | head -n 1)
+          if [ -n "$COMMENT_ID" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID" -F body=@comment.md > /dev/null
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F body=@comment.md > /dev/null
+          fi
