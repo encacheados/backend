@@ -1,0 +1,15 @@
+# Archivos que Semgrep no escanea. Este archivo reemplaza la lista por defecto de Semgrep,
+# así que se repiten aquí las exclusiones que traía (test/, node_modules/, dist/, etc.).
+
+# Lo que ya ignora git (node_modules/, dist/, coverage/, src/generated/, .env)
+:include .gitignore
+
+# Tests: usan secretos y datos de prueba que generan falsos positivos
+test/
+*.spec.ts
+
+# Migraciones SQL generadas por Prisma; no se editan una vez en main
+prisma/migrations/
+
+# Reglas propias de Semgrep, si se agregan
+.semgrep/

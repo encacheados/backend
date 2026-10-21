@@ -12,6 +12,8 @@ const niveles = [
 ];
 
 function fila({ nombre, carpeta, conUmbral }) {
+  // `carpeta` sale de la constante `niveles` ('unit' | 'all'), no de input externo.
+  // nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
   const archivo = path.join(__dirname, '../../coverage', carpeta, 'coverage-summary.json');
   if (!fs.existsSync(archivo)) {
     return `| ${nombre} | sin datos | | | |`;

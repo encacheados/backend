@@ -10,13 +10,47 @@ env:
   JWT_SECRET: test-secret
 
 jobs:
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    container:
+      image: semgrep/semgrep:1.181.0@sha256:81474464c1f07483ba0682a44787fd93c91397419762a04abe2bafaae396304b
+    env:
+      SEMGREP_RULES: >-
+        p/default p/typescript p/nodejs p/jwt p/secrets p/dockerfile p/github-actions
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0 # el baseline necesita el commit base del PR
+      - name: Escanear con Semgrep
+        # En PRs reporta solo lo que agrega el PR; en el release escanea todo.
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          BASELINE=""
+          if [ -n "$BASE_SHA" ]; then BASELINE="--baseline-commit $BASE_SHA"; fi
+          semgrep scan --metrics=off --error $BASELINE $(printf -- '--config %s ' $SEMGREP_RULES) \
+            --text-output semgrep.txt
+      - name: Publicar resumen de Semgrep
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo '## Semgrep'
+            echo
+            echo '```'
+            if [ -s semgrep.txt ]; then cat semgrep.txt; else echo 'Sin hallazgos.'; fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   typecheck:
     name: Typecheck
     runs-on: ubuntu-latest
     
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
           cache: npm
@@ -32,8 +66,8 @@ jobs:
     needs: typecheck
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
           cache: npm
@@ -54,7 +88,7 @@ jobs:
         run: node .github/scripts/coverage-summary.js >> "$GITHUB_STEP_SUMMARY"
       - name: Subir reporte de cobertura
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: coverage
           path: coverage/
@@ -65,8 +99,8 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
           cache: npm
