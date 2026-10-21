@@ -2,22 +2,31 @@ import { ConflictException, Injectable } from '@nestjs/common';
 import { EntityType, Prisma, UserRole, UserStatus } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { PrismaService } from '../prisma/prisma.service';
+import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
 import { UserResponse, UsersService } from '../users/users.service';
 import { AddMemberDto, InvitableRole } from './dto/add-member.dto';
+
+export interface UserWorkspaceSummary {
+  id: string;
+  name: string;
+  role: UserRole;
+}
 
 @Injectable()
 export class WorkspacesService {
   constructor(
     private readonly prisma: PrismaService,
+    @InjectTenantPrisma() private readonly tenantPrisma: TenantPrismaClient,
     private readonly usersService: UsersService,
   ) {}
 
-  async isActiveAdmin(userId: string, workspaceId: string): Promise<boolean> {
-    const membership = await this.prisma.userWorkspace.findUnique({
-      where: { userId_workspaceId: { userId, workspaceId } },
-      select: { role: true, status: true },
+  async listForUser(userId: string): Promise<UserWorkspaceSummary[]> {
+    const memberships = await this.prisma.userWorkspace.findMany({
+      where: { userId, status: UserStatus.active },
+      select: { role: true, workspace: { select: { id: true, name: true } } },
+      orderBy: { workspace: { name: 'asc' } },
     });
-    return membership?.role === UserRole.admin && membership.status === UserStatus.active;
+    return memberships.map(({ role, workspace }) => ({ ...workspace, role }));
   }
 
   async addMember(
@@ -27,7 +36,7 @@ export class WorkspacesService {
   ): Promise<UserResponse> {
     const { role, ...userData } = dto;
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.tenantPrisma.$transaction(async (tx) => {
         const user = await this.usersService.findOrCreate(userData, tx);
         await this.activateMembership(tx, user.id, workspaceId, role);
         await tx.auditEvent.create({
