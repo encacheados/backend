@@ -1,6 +1,5 @@
 name: Release
 
-# El despliegue lo hace Cloud Run (implementación continua desde el repo, ver docs/GCP-SETUP.md).
 # Este workflow solo etiqueta cada merge a main que pasa el CI.
 on:
   push:
@@ -35,15 +34,16 @@ jobs:
       - name: Calcular versión
         id: version
         run: |
-          # Siguiente versión: sube el patch del último release (vX.Y.Z); el primero es v0.1.0.
-          LATEST=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
+          # Sube el patch del tag vX.Y.Z más alto, aunque su release esté marcado como rolled back.
+          LATEST=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref' \
+            | sed 's#^refs/tags/##' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+            | sort -V | tail -n 1 || true)
           if [ -z "$LATEST" ]; then
             VERSION="v0.1.0"
-          elif [[ "$LATEST" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-            VERSION="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
           else
-            echo "El último release ($LATEST) no tiene formato vX.Y.Z; no se puede calcular el siguiente."
-            exit 1
+            [[ "$LATEST" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]
+            VERSION="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
           fi
           echo "Versión: $VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
