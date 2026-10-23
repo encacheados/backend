@@ -2,6 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { TENANT_PRISMA } from '../prisma/tenant-prisma';
 import { UsersService } from '../users/users.service';
 import { WorkspacesService } from './workspaces.service';
 
@@ -15,10 +16,8 @@ describe('WorkspacesService', () => {
     userWorkspace: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
     auditEvent: { create: jest.fn() },
   };
-  const prisma = {
-    userWorkspace: { findUnique: jest.fn() },
-    $transaction: jest.fn(),
-  };
+  const prisma = { userWorkspace: { findMany: jest.fn() } };
+  const tenantPrisma = { $transaction: jest.fn() };
   const usersService = { findOrCreate: jest.fn() };
 
   const userId = '3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70';
@@ -31,7 +30,7 @@ describe('WorkspacesService', () => {
 
   beforeEach(async () => {
     jest.resetAllMocks();
-    prisma.$transaction.mockImplementation((callback: (client: typeof tx) => unknown) =>
+    tenantPrisma.$transaction.mockImplementation((callback: (client: typeof tx) => unknown) =>
       callback(tx),
     );
     usersService.findOrCreate.mockResolvedValue(user);
@@ -39,38 +38,31 @@ describe('WorkspacesService', () => {
       providers: [
         WorkspacesService,
         { provide: PrismaService, useValue: prisma },
+        { provide: TENANT_PRISMA, useValue: tenantPrisma },
         { provide: UsersService, useValue: usersService },
       ],
     }).compile();
     service = moduleRef.get(WorkspacesService);
   });
 
-  describe('isActiveAdmin', () => {
-    it('es verdadero para un administrador activo', async () => {
-      prisma.userWorkspace.findUnique.mockResolvedValue({ role: 'admin', status: 'active' });
+  describe('listForUser', () => {
+    it('devuelve los workspaces activos del usuario con su rol', async () => {
+      prisma.userWorkspace.findMany.mockResolvedValue([
+        { role: 'admin', workspace: { id: workspaceId, name: 'Ventas' } },
+      ]);
 
-      await expect(service.isActiveAdmin(adminId, workspaceId)).resolves.toBe(true);
-      expect(prisma.userWorkspace.findUnique).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { userId_workspaceId: { userId: adminId, workspaceId } } }),
+      await expect(service.listForUser(userId)).resolves.toEqual([
+        { id: workspaceId, name: 'Ventas', role: 'admin' },
+      ]);
+      expect(prisma.userWorkspace.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { userId, status: 'active' } }),
       );
     });
 
-    it('es falso para un administrador inactivo', async () => {
-      prisma.userWorkspace.findUnique.mockResolvedValue({ role: 'admin', status: 'inactive' });
+    it('devuelve una lista vacía si el usuario no tiene workspaces', async () => {
+      prisma.userWorkspace.findMany.mockResolvedValue([]);
 
-      await expect(service.isActiveAdmin(adminId, workspaceId)).resolves.toBe(false);
-    });
-
-    it('es falso para un instructor o colaborador', async () => {
-      prisma.userWorkspace.findUnique.mockResolvedValue({ role: 'instructor', status: 'active' });
-
-      await expect(service.isActiveAdmin(adminId, workspaceId)).resolves.toBe(false);
-    });
-
-    it('es falso si no es miembro o el workspace no existe', async () => {
-      prisma.userWorkspace.findUnique.mockResolvedValue(null);
-
-      await expect(service.isActiveAdmin(adminId, workspaceId)).resolves.toBe(false);
+      await expect(service.listForUser(userId)).resolves.toEqual([]);
     });
   });
 
@@ -127,7 +119,7 @@ describe('WorkspacesService', () => {
     });
 
     it('responde 409 si otra invitación simultánea creó la membresía', async () => {
-      prisma.$transaction.mockRejectedValue(prismaError('P2002'));
+      tenantPrisma.$transaction.mockRejectedValue(prismaError('P2002'));
 
       await expect(service.addMember(workspaceId, adminId, dto)).rejects.toThrow(
         new ConflictException('El usuario ya es miembro del workspace'),

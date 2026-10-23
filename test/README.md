@@ -10,6 +10,17 @@ Hay tres niveles. Cada uno se reconoce por el sufijo del archivo y tiene su prop
 
 Los comandos se corren desde la raíz del repo. El CI corre los tres niveles en cada pull request y mide su cobertura.
 
+## Base de datos
+
+Algunos tests de integración y e2e usan Postgres de verdad, por ejemplo los de aislamiento entre workspaces. Antes de correrlos en local, levanten la base y apliquen las migraciones:
+
+```bash
+npm run db:up
+npm run db:deploy
+```
+
+Los tests crean sus propios datos (con nombres, emails y RUT aleatorios) y los borran al terminar. En el CI, el job `Tests` levanta un Postgres y aplica las migraciones antes de correrlos. Los datos de prueba compartidos están en [`support/tenant-fixtures.ts`](support/tenant-fixtures.ts).
+
 ## Agregar un test
 
 Creen el archivo con el sufijo de su nivel en la carpeta que corresponde; no hay que tocar ninguna configuración. Como punto de partida pueden copiar uno existente:

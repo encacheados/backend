@@ -37,6 +37,77 @@ npm test
 Hay tests unitarios, de integración y e2e. Los comandos y cómo agregar uno nuevo están en [test/README.md](test/README.md).
 Cada paso de la base de datos se explica en la sección siguiente.
 
+## Multi-tenant (workspaces)
+
+El tenant es el **workspace**. Un usuario puede ser miembro de varios, y cada request trabaja sobre uno solo, que se indica con el header `X-Workspace-Id`.
+
+### Para el frontend
+
+1. `POST /api/auth/login` devuelve el token. El token identifica al usuario, no al workspace.
+2. `GET /api/me/workspaces` lista los workspaces activos del usuario con su rol. No pide header.
+3. Cuando el usuario elige uno, el frontend manda su `id` en cada request:
+
+   ```
+   Authorization: Bearer <token>
+   X-Workspace-Id: <id del workspace>
+   ```
+
+4. Para cambiar de workspace basta con cambiar el header. No hay que pedir otro token.
+
+| Respuesta | Cuándo |
+|---|---|
+| `400` | Falta el header, no es un UUID o no coincide con el `:workspaceId` de la ruta |
+| `403` | El usuario no es miembro activo de ese workspace, o le falta el rol que pide la ruta |
+
+Las rutas que ya traen `:workspaceId` (por ejemplo `POST /api/workspaces/:workspaceId/members`) funcionan también sin el header. Si viene, tiene que coincidir con la ruta.
+
+### Para el backend
+
+Cada request pasa por estas piezas, en orden:
+
+| Pieza | Qué hace |
+|---|---|
+| `TenantMiddleware` | Lee `X-Workspace-Id` y abre el contexto del request |
+| `JwtAuthGuard` | Identifica al usuario |
+| `TenantGuard` | Comprueba que el usuario sea miembro activo y fija el workspace y su rol |
+| `TenantPrisma` | Agrega `workspaceId` a las queries de las tablas con tenant |
+
+Están en [`src/common/tenant/`](src/common/tenant/) y [`src/prisma/tenant-prisma.ts`](src/prisma/tenant-prisma.ts).
+
+**Servicio con datos de un workspace.** Inyecten el cliente con filtro. No hace falta poner `workspaceId` en el `where` ni en el `data`:
+
+```ts
+@Injectable()
+export class TeamsService {
+  constructor(@InjectTenantPrisma() private readonly prisma: TenantPrismaClient) {}
+
+  list() {
+    return this.prisma.team.findMany(); // solo los equipos del workspace del request
+  }
+}
+```
+
+**Decoradores:**
+
+| Decorador | Uso |
+|---|---|
+| `@CurrentWorkspace()` | Parámetro del controller con el id del workspace ya validado |
+| `@SkipTenant()` | Ruta con login pero sin workspace, como `/api/me/workspaces` |
+| `@Public()` | Ruta sin login. Tampoco pide workspace |
+| `@UseGuards(WorkspaceAdminGuard)` | Además de ser miembro, exige rol `admin` |
+
+**Cliente sin filtro.** `PrismaService` no filtra. Úsenlo solo cuando la consulta cruza workspaces a propósito, como la revisión de membresía de `TenantGuard` o el listado de `/api/me/workspaces`.
+
+**Tablas filtradas:** `UserWorkspace`, `Team`, `TeamUser`, `AuditEvent`, `Course` y `CourseAssignment`, que son las que tienen `workspace_id` propio. Si agregan una tabla con `workspace_id`, súmenla a `TENANT_MODELS` en [`tenant-prisma.ts`](src/prisma/tenant-prisma.ts).
+
+**Lo que el filtro no cubre:**
+
+- **`include` y escrituras anidadas.** `user.findUnique({ include: { memberships: true } })` trae las membresías de todos los workspaces. Filtren a mano esos casos.
+- **`$queryRaw` y `$executeRaw`.** Agreguen `workspace_id` a mano en el SQL.
+- **Tablas que llegan al workspace a través de otra** (`CourseVersion`, `Module`, `Resource`, `Question`, etc.). Filtren por la relación, por ejemplo `where: { course: { workspaceId } }`.
+- **Queries fuera del request.** Prisma ejecuta la query recién en el `await`. Si se arma dentro del request y se ejecuta después (en un job, un `setTimeout`, etc.), falla porque ya no hay workspace en el contexto.
+- **Workspace distinto en los datos.** Si una escritura trae un `workspaceId` distinto al del request, responde `403`.
+
 ## Base de datos local (PostgreSQL + Prisma)
 
 El ORM es [Prisma 7](https://www.prisma.io/docs). Estos son los archivos involucrados:
@@ -236,3 +307,47 @@ Es la misma imagen que se desplegará en Cloud Run:
 docker build -t trace-backend .
 docker run -p 8080:8080 trace-backend
 ```
+
+## CI y revisión de PRs
+
+El CI (`.github/workflows/ci.yml`) corre en cada PR y antes de cada release en `main`:
+
+| Job | Qué revisa |
+|---|---|
+| Semgrep | Análisis estático de seguridad. En PRs solo reporta los hallazgos **nuevos** que trae el PR |
+| Typecheck | `npm run typecheck` |
+| Tests | Tests unitarios (cobertura mínima 75 %) y los tres niveles con cobertura combinada |
+| Build | Compila y construye la imagen Docker |
+| Comentario en el PR | El bot de PR, ver más abajo |
+
+### Bot de PR
+
+Al terminar el CI, `github-actions[bot]` publica un comentario en el PR con:
+
+- el estado de cada job,
+- los hallazgos nuevos de Semgrep, con link a la línea,
+- la cobertura de los tests.
+
+Hay un solo comentario por PR: en cada push se actualiza, no se crea otro. Lo arma `.github/scripts/pr-comment.js`. Si el bot falla, el CI no falla.
+
+### Semgrep
+
+Para correrlo en local, instálalo con [pipx](https://pipx.pypa.io/) (`pipx install semgrep`) y ejecuta:
+
+```bash
+semgrep scan --metrics=off \
+  --config p/default --config p/typescript --config p/nodejs \
+  --config p/jwt --config p/secrets --config p/dockerfile --config p/github-actions
+```
+
+Los archivos excluidos están en `.semgrepignore` (tests, migraciones y lo que ignora git).
+
+Si un hallazgo es un falso positivo, silencia **solo esa regla** en la línea anterior y explica por qué:
+
+```js
+// `carpeta` sale de una constante, no de input externo.
+// nosemgrep: javascript.lang.security.audit.path-traversal.path-join-resolve-traversal.path-join-resolve-traversal
+const archivo = path.join(__dirname, carpeta);
+```
+
+El ID de la regla aparece en el comentario del bot y en la salida de Semgrep.

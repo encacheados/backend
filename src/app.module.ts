@@ -4,8 +4,16 @@ import { RequestLoggerModule } from './common/request-logger/request-logger.modu
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './auth/auth.module';
 import { WorkspacesModule } from './workspaces/workspaces.module';
+import { TenantModule } from './common/tenant/tenant.module';
 
 @Module({
-  imports: [HealthModule, RequestLoggerModule, PrismaModule, AuthModule, WorkspacesModule],
+  imports: [
+    HealthModule,
+    RequestLoggerModule,
+    TenantModule,
+    PrismaModule,
+    AuthModule,
+    WorkspacesModule,
+  ],
 })
 export class AppModule {}

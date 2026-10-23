@@ -3,7 +3,6 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import * as bcrypt from 'bcrypt';
 import { PrismaClient } from '../src/generated/prisma/client';
 import { loadSeedData } from './seed/seed-data';
-import { readAdminPassword, resolveTargetDatabase } from './seed/seed-guards';
 import { SeedSummary, seedPlatform } from './seed/seed-platform';
 
 const SALT_ROUNDS = 12;
@@ -17,12 +16,14 @@ function printSummary({ created, updated, unchanged }: SeedSummary): void {
 }
 
 async function main(): Promise<void> {
-  const password = readAdminPassword();
-  const connectionString = resolveTargetDatabase();
-  const data = loadSeedData();
-  console.log(`Corriendo el seed en ${new URL(connectionString).hostname}...`);
+  const password = process.env.SEED_ADMIN_PASSWORD;
+  if (!password) throw new Error('Define SEED_ADMIN_PASSWORD con la contraseña inicial de los admins');
 
-  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  const data = loadSeedData();
+  const prisma = new PrismaClient({
+    adapter: new PrismaPg({ connectionString: process.env.DIRECT_URL }),
+  });
+
   try {
     const summary = await seedPlatform(prisma, data, await bcrypt.hash(password, SALT_ROUNDS));
     printSummary(summary);

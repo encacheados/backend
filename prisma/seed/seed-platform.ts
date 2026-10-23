@@ -224,6 +224,7 @@ async function recordAudits(
   });
 }
 
+// Devuelve el cambio hecho, o null si ya estaba como admin activo.
 async function activateAdmin(
   tx: Tx,
   userId: string,
@@ -249,7 +250,7 @@ async function activateAdmin(
   return { kind: 'updated', description };
 }
 
-// Desactiva sin borrar, para conservar el historial.
+// Desactiva sin borrar, para conservar el historial. null si no había nada que hacer.
 async function deactivateAdmin(
   tx: Tx,
   userId: string,
