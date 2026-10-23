@@ -54,3 +54,43 @@ jobs:
         run: |
           gh release create "$TAG" --target "$GITHUB_SHA" --generate-notes
           echo "Release creado: $TAG (commit $GITHUB_SHA)"
+
+  notify-failure:
+    name: Aviso de fallo en main
+    needs: [ci, release]
+    if: ${{ failure() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RESULT_CI: ${{ needs.ci.result }}
+      RESULT_RELEASE: ${{ needs.release.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Comentar en el PR o abrir un issue
+        run: |
+          SHORT_SHA="${GITHUB_SHA:0:7}"
+          PR_NUMBER=$(gh api "repos/$GH_REPO/commits/$GITHUB_SHA/pulls" --jq '.[0].number // empty')
+          cat > body.md <<EOF
+          ## ⚠️ Falló el pipeline de \`main\`
+
+          | Job | Resultado |
+          |---|---|
+          | CI | $RESULT_CI |
+          | Release | $RESULT_RELEASE |
+
+          Commit: \`$SHORT_SHA\` · [Ver run]($RUN_URL)
+
+          No se creó el release de esta versión. Revisen si el fallo viene de este cambio o de uno anterior antes de revertir.
+          EOF
+          if [ -n "$PR_NUMBER" ]; then
+            gh pr comment "$PR_NUMBER" --body-file body.md
+            echo "Aviso publicado en el PR #$PR_NUMBER"
+          else
+            gh issue create --title "Falló el pipeline de main ($SHORT_SHA)" --body-file body.md
+            echo "Sin PR asociado; se abrió un issue"
+          fi
