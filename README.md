@@ -293,6 +293,7 @@ En producción, `DATABASE_URL` y los demás secretos utilizados por la aplicaci�
 | `APP_VERSION` | Versión que muestra `/api/hello` | `dev` |
 | `REQUEST_LOGGING` | `true` registra cada solicitud (método, ruta, status, duración) | apagado |
 | `DIRECT_URL` | Conexión directa utilizada por Prisma CLI y las migraciones | sin valor; ver `.env.example` |
+| `HEALTH_TOKEN` | Token que exige `GET /api/health/db` en el header `X-Health-Token`. Sin valor, el endpoint responde siempre 401 | sin valor |
 
 ## Probar la imagen Docker
 

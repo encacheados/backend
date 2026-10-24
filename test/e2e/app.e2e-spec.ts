@@ -8,6 +8,7 @@ describe('App (e2e)', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
+    process.env.HEALTH_TOKEN = 'token-e2e';
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
     }).compile();
@@ -18,6 +19,7 @@ describe('App (e2e)', () => {
 
   afterAll(async () => {
     await app.close();
+    delete process.env.HEALTH_TOKEN;
   });
 
   it('GET /api/health responde ok', async () => {
@@ -34,5 +36,17 @@ describe('App (e2e)', () => {
 
   it('GET /health sin el prefijo api responde 404', async () => {
     await request(app.getHttpServer()).get('/health').expect(404);
+  });
+
+  it('GET /api/health/db sin token responde 401', async () => {
+    await request(app.getHttpServer()).get('/api/health/db').expect(401);
+  });
+
+  it('GET /api/health/db con token responde ok', async () => {
+    const response = await request(app.getHttpServer())
+      .get('/api/health/db')
+      .set('X-Health-Token', 'token-e2e')
+      .expect(200);
+    expect(response.body).toEqual({ status: 'ok' });
   });
 });
