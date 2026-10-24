@@ -5,7 +5,13 @@ import {
   UserRole,
   UserStatus,
 } from '../../src/generated/prisma/client';
-import { SeedAdmin, SeedData, SeedOrganization, SeedWorkspace } from './seed-data';
+import {
+  SeedAdmin,
+  SeedData,
+  SeedOrganization,
+  SeedWorkspace,
+  SeedWorkspaceAdmin,
+} from './seed-data';
 
 type Tx = Prisma.TransactionClient;
 
@@ -109,6 +115,17 @@ async function findOrCreateOrganization(
   return created.id;
 }
 
+interface MembershipChange {
+  kind: 'created' | 'updated';
+  description: string;
+}
+
+interface AuditEntry {
+  entityType: EntityType;
+  entityId: string;
+  description: string;
+}
+
 async function seedWorkspace(
   tx: Tx,
   organizationId: string,
@@ -116,70 +133,109 @@ async function seedWorkspace(
   userIds: Map<string, string>,
   summary: SeedSummary,
 ): Promise<void> {
-  const label = `"${workspace.name}"`;
-  let workspaceRow = await tx.workspace.findFirst({
-    where: { organizationId, name: workspace.name },
+  const { id: workspaceId, created } = await findOrCreateWorkspace(
+    tx,
+    organizationId,
+    workspace.name,
+    summary,
+  );
+  const audits: AuditEntry[] = created ? [workspaceCreatedAudit(workspaceId, workspace.name)] : [];
+
+  for (const admin of workspace.admins) {
+    const userId = userIds.get(admin.email)!;
+    const audit = await syncAdminMembership(tx, workspaceId, workspace.name, admin, userId, summary);
+    if (audit) audits.push(audit);
+  }
+
+  await recordAudits(tx, workspaceId, firstActiveAdminId(workspace, userIds), audits);
+}
+
+async function findOrCreateWorkspace(
+  tx: Tx,
+  organizationId: string,
+  name: string,
+  summary: SeedSummary,
+): Promise<{ id: string; created: boolean }> {
+  const existing = await tx.workspace.findFirst({
+    where: { organizationId, name },
     select: { id: true },
   });
-  const workspaceCreated = !workspaceRow;
-  if (!workspaceRow) {
-    workspaceRow = await tx.workspace.create({
-      data: { organizationId, name: workspace.name },
-      select: { id: true },
-    });
-    summary.created.push(`Workspace ${label}`);
-  } else {
-    summary.unchanged.push(`Workspace ${label}`);
-  }
-  const workspaceId = workspaceRow.id;
-
-  // Primero los activos: el autor de la auditoría debe ser miembro del workspace.
-  const ordered = [...workspace.admins].sort((a, b) => Number(b.active) - Number(a.active));
-  const auditAuthor = userIds.get(ordered[0].email)!;
-  const audits: { entityType: EntityType; entityId: string; description: string }[] = [];
-
-  if (workspaceCreated) {
-    audits.push({
-      entityType: EntityType.workspace,
-      entityId: workspaceId,
-      description: `Workspace ${label} creado ${AUDIT_SUFFIX}`,
-    });
+  if (existing) {
+    summary.unchanged.push(`Workspace "${name}"`);
+    return { id: existing.id, created: false };
   }
 
-  for (const admin of ordered) {
-    const userId = userIds.get(admin.email)!;
-    const change = admin.active
-      ? await activateAdmin(tx, userId, workspaceId)
-      : await deactivateAdmin(tx, userId, workspaceId);
-    const target = `Admin ${admin.email} en ${label}`;
+  const workspace = await tx.workspace.create({
+    data: { organizationId, name },
+    select: { id: true },
+  });
+  summary.created.push(`Workspace "${name}"`);
+  return { id: workspace.id, created: true };
+}
 
-    if (!change) {
-      summary.unchanged.push(admin.active ? target : `${target} (no era miembro, nada que desactivar)`);
-      continue;
-    }
-    (change === 'agregado como admin' ? summary.created : summary.updated).push(`${target}: ${change}`);
-    audits.push({
-      entityType: EntityType.user,
-      entityId: userId,
-      description: `Usuario ${admin.email} ${change} ${AUDIT_SUFFIX}`,
-    });
-  }
+function workspaceCreatedAudit(workspaceId: string, name: string): AuditEntry {
+  return {
+    entityType: EntityType.workspace,
+    entityId: workspaceId,
+    description: `Workspace "${name}" creado ${AUDIT_SUFFIX}`,
+  };
+}
 
-  if (audits.length > 0) {
-    await tx.auditEvent.createMany({
-      data: audits.map((audit) => ({ ...audit, workspaceId, authorUserId: auditAuthor })),
-    });
+async function syncAdminMembership(
+  tx: Tx,
+  workspaceId: string,
+  workspaceName: string,
+  admin: SeedWorkspaceAdmin,
+  userId: string,
+  summary: SeedSummary,
+): Promise<AuditEntry | null> {
+  const target = `Admin ${admin.email} en "${workspaceName}"`;
+  const change = admin.active
+    ? await activateAdmin(tx, userId, workspaceId)
+    : await deactivateAdmin(tx, userId, workspaceId);
+
+  if (!change) {
+    summary.unchanged.push(admin.active ? target : `${target} (ya sin acceso)`);
+    return null;
   }
+  summary[change.kind].push(`${target}: ${change.description}`);
+  return {
+    entityType: EntityType.user,
+    entityId: userId,
+    description: `Usuario ${admin.email} ${change.description} ${AUDIT_SUFFIX}`,
+  };
+}
+
+// El autor debe ser miembro del workspace; la validación asegura que hay al menos un admin activo.
+function firstActiveAdminId(workspace: SeedWorkspace, userIds: Map<string, string>): string {
+  const author = workspace.admins.find((admin) => admin.active)!;
+  return userIds.get(author.email)!;
+}
+
+async function recordAudits(
+  tx: Tx,
+  workspaceId: string,
+  authorUserId: string,
+  audits: AuditEntry[],
+): Promise<void> {
+  if (audits.length === 0) return;
+  await tx.auditEvent.createMany({
+    data: audits.map((audit) => ({ ...audit, workspaceId, authorUserId })),
+  });
 }
 
 // Devuelve el cambio hecho, o null si ya estaba como admin activo.
-async function activateAdmin(tx: Tx, userId: string, workspaceId: string): Promise<string | null> {
+async function activateAdmin(
+  tx: Tx,
+  userId: string,
+  workspaceId: string,
+): Promise<MembershipChange | null> {
   const where = { userId_workspaceId: { userId, workspaceId } };
   const membership = await tx.userWorkspace.findUnique({ where, select: { role: true, status: true } });
 
   if (!membership) {
     await tx.userWorkspace.create({ data: { userId, workspaceId, role: UserRole.admin } });
-    return 'agregado como admin';
+    return { kind: 'created', description: 'agregado como admin' };
   }
   if (membership.role === UserRole.admin && membership.status === UserStatus.active) return null;
 
@@ -187,13 +243,19 @@ async function activateAdmin(tx: Tx, userId: string, workspaceId: string): Promi
     where,
     data: { role: UserRole.admin, status: UserStatus.active, deactivatedAt: null },
   });
-  return membership.status === UserStatus.active
-    ? `cambiado de ${membership.role} a admin`
-    : 'reactivado como admin';
+  const description =
+    membership.status === UserStatus.active
+      ? `cambiado de ${membership.role} a admin`
+      : 'reactivado como admin';
+  return { kind: 'updated', description };
 }
 
-// Desactiva la membresía sin borrarla (se conserva el historial). null si no había nada que hacer.
-async function deactivateAdmin(tx: Tx, userId: string, workspaceId: string): Promise<string | null> {
+// Desactiva sin borrar, para conservar el historial. null si no había nada que hacer.
+async function deactivateAdmin(
+  tx: Tx,
+  userId: string,
+  workspaceId: string,
+): Promise<MembershipChange | null> {
   const where = { userId_workspaceId: { userId, workspaceId } };
   const membership = await tx.userWorkspace.findUnique({ where, select: { status: true } });
   if (membership?.status !== UserStatus.active) return null;
@@ -202,5 +264,5 @@ async function deactivateAdmin(tx: Tx, userId: string, workspaceId: string): Pro
     where,
     data: { status: UserStatus.inactive, deactivatedAt: new Date() },
   });
-  return 'desactivado';
+  return { kind: 'updated', description: 'desactivado' };
 }
