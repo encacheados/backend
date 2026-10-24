@@ -86,6 +86,7 @@ jobs:
           Commit: \`$SHORT_SHA\` · [Ver run]($RUN_URL)
 
           No se creó el release de esta versión. Revisen si el fallo viene de este cambio o de uno anterior antes de revertir.
+          Para revertir, usen el workflow **Revert PR** con el número del PR que causó el fallo.
           EOF
           if [ -n "$PR_NUMBER" ]; then
             gh pr comment "$PR_NUMBER" --body-file body.md
