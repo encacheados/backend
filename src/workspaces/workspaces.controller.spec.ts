@@ -6,7 +6,7 @@ import { WorkspacesService } from './workspaces.service';
 
 describe('WorkspacesController', () => {
   let controller: WorkspacesController;
-  const service = { addMember: jest.fn() };
+  const service = { addMember: jest.fn(), getContext: jest.fn() };
   const coursesService = { create: jest.fn() };
 
   const userId = '3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70';
@@ -51,6 +51,17 @@ describe('WorkspacesController', () => {
 
     await expect(controller.createCourse(workspaceId, admin, dto)).resolves.toEqual(course);
     expect(coursesService.create).toHaveBeenCalledWith(workspaceId, adminId, dto);
+  });
+
+  it('entrega el contexto delegando en el servicio con el usuario actual', async () => {
+    const context = {
+      user: { id: userId, name: user.name },
+      workspace: { id: workspaceId, name: 'Ventas' },
+    };
+    service.getContext.mockResolvedValue(context);
+
+    await expect(controller.getContext(workspaceId, user)).resolves.toEqual(context);
+    expect(service.getContext).toHaveBeenCalledWith(user, workspaceId);
   });
 
   it('propaga los errores del servicio de cursos', async () => {
