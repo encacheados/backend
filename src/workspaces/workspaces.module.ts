@@ -5,9 +5,10 @@ import { MeController } from '../me/me.controller';
 import { WorkspaceAdminGuard } from './workspace-admin.guard';
 import { WorkspacesController } from './workspaces.controller';
 import { WorkspacesService } from './workspaces.service';
+import { CoursesModule } from '../courses/courses.module';
 
 @Module({
-  imports: [PrismaModule, UsersModule],
+  imports: [PrismaModule, UsersModule, CoursesModule],
   controllers: [WorkspacesController, MeController],
   providers: [WorkspacesService, WorkspaceAdminGuard],
   exports: [WorkspacesService, WorkspaceAdminGuard],

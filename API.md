@@ -1,0 +1,308 @@
+# Contrato de la API
+
+Rutas vigentes del backend de TRACE, con lo que reciben, lo que devuelven y los errores que pueden ocurrir.
+
+## Convenciones generales
+
+- **URL base:** todas las rutas cuelgan del prefijo `/api`. En local la URL base es `http://localhost:8080/api`.
+- **Formato:** los cuerpos se envían y se reciben en JSON (`Content-Type: application/json`).
+- **Campos extra:** el body no admite campos que no estén documentados. Si llega uno, la API responde `400` (`"property <campo> should not exist"`).
+- **CORS:** solo se aceptan los orígenes de la variable `CORS_ORIGIN` (por defecto `http://localhost:5173`).
+
+### Autenticación
+
+Salvo las rutas marcadas como **pública**, todas exigen un token de acceso en el header:
+
+```
+Authorization: Bearer <accessToken>
+```
+
+El token se obtiene en `POST /api/auth/login` y dura **30 minutos**. Identifica al usuario, no al workspace.
+
+### Workspace (multi-tenant)
+
+Las rutas que operan dentro de un workspace lo toman del header `X-Workspace-Id` o del parámetro `:workspaceId` de la ruta:
+
+```
+X-Workspace-Id: <uuid del workspace>
+```
+
+- Si la ruta trae `:workspaceId`, el header es opcional. Si viene, tiene que coincidir con el de la ruta.
+- El usuario debe ser miembro **activo** del workspace.
+- `GET /api/me/workspaces` entrega los workspaces disponibles para elegir.
+- El header se valida en **todas** las rutas, incluso en las públicas: si se envía, tiene que ser un UUID.
+
+### Formato de los errores
+
+Todos los errores tienen esta forma:
+
+```json
+{
+  "message": "Credenciales inválidas",
+  "error": "Unauthorized",
+  "statusCode": 401
+}
+```
+
+En los errores de validación del body o de la query, `message` es un **arreglo** con un mensaje por cada regla que falló:
+
+```json
+{
+  "message": ["email must be an email", "password should not be empty"],
+  "error": "Bad Request",
+  "statusCode": 400
+}
+```
+
+Los mensajes de validación vienen de `class-validator` y están en inglés, salvo los que se indican en cada ruta. Pueden aparecer en cualquier orden.
+
+### Errores comunes
+
+Estos errores pueden ocurrir en cualquier ruta del grupo que se indica y no se repiten más abajo.
+
+**Todas las rutas**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `X-Workspace-Id debe ser un UUID` | Se envió el header `X-Workspace-Id` pero no es un UUID. |
+| `404` | `Cannot <MÉTODO> /api/<ruta>` | La ruta no existe. |
+| `500` | `Internal server error` | Error no controlado del servidor. |
+
+**Rutas protegidas** (requieren token)
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `401` | `Falta el token de acceso` | No viene el header `Authorization` o no usa el esquema `Bearer`. |
+| `401` | `Token de acceso inválido o expirado` | El token está mal firmado, malformado o venció. |
+| `401` | `El usuario del token ya no existe` | El token es válido pero el usuario fue eliminado. |
+
+**Rutas de workspace** (requieren token y workspace)
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Falta el header X-Workspace-Id` | No viene el header y la ruta no trae `:workspaceId`. |
+| `400` | `workspaceId debe ser un UUID` | El `:workspaceId` de la ruta no es un UUID. |
+| `400` | `X-Workspace-Id no coincide con el workspace de la ruta` | El header y el `:workspaceId` apuntan a workspaces distintos. |
+| `403` | `No eres miembro activo de este workspace` | El usuario no pertenece al workspace, su membresía está inactiva o el workspace no existe. |
+
+### Modelos compartidos
+
+**Usuario**
+
+```json
+{
+  "id": "6f1c2b9e-3a4d-4e5f-8a7b-1c2d3e4f5a6b",
+  "name": "Ana Rojas",
+  "email": "ana.rojas@andes.example",
+  "rut": "15234567-4"
+}
+```
+
+La contraseña y su hash nunca se devuelven.
+
+**Roles** (`role`): `admin`, `instructor` o `collaborator`.
+
+**RUT:** se acepta con o sin puntos y con el dígito verificador en mayúscula o minúscula (`15.234.567-4`, `152345674`). La API lo guarda y lo devuelve en formato canónico: cuerpo sin puntos, guion y dígito verificador en mayúscula (`15234567-4`). Se valida el dígito verificador.
+
+**Email:** se le quitan los espacios de los extremos y se guarda en minúsculas.
+
+---
+
+## Resumen de rutas
+
+| Método | Ruta | Acceso |
+|---|---|---|
+| `GET` | [`/api/hello`](#get-apihello) | Pública |
+| `GET` | [`/api/health`](#get-apihealth) | Pública |
+| `POST` | [`/api/auth/login`](#post-apiauthlogin) | Pública |
+| `GET` | [`/api/me/workspaces`](#get-apimeworkspaces) | Token |
+| `POST` | [`/api/workspaces/:workspaceId/members`](#post-apiworkspacesworkspaceidmembers) | Token + admin del workspace |
+
+---
+
+## Salud
+
+### `GET /api/hello`
+
+Mensaje de prueba con la versión desplegada. **Pública.**
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "message": "Hola desde el backend",
+  "version": "dev",
+  "timestamp": "2026-10-24T15:30:00.000Z"
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `message` | string | Siempre `"Hola desde el backend"`. |
+| `version` | string | Valor de `APP_VERSION`; `"dev"` si no está definida. |
+| `timestamp` | string | Fecha y hora del servidor en ISO 8601 (UTC). |
+
+### `GET /api/health`
+
+Chequeo de vida del servicio. **Pública.** No consulta la base de datos.
+
+**Respuesta `200 OK`**
+
+```json
+{ "status": "ok" }
+```
+
+---
+
+## Autenticación
+
+### `POST /api/auth/login`
+
+Valida las credenciales y entrega un token de acceso. **Pública.**
+
+**Body**
+
+| Campo | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `email` | string | Sí | Email válido. Se normaliza a minúsculas. |
+| `password` | string | Sí | No vacío. |
+
+```json
+{
+  "email": "ana.rojas@andes.example",
+  "password": "contraseña-segura"
+}
+```
+
+**Respuesta `200 OK`**
+
+```json
+{ "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." }
+```
+
+El token es un JWT con el id del usuario en `sub` y vence a los 30 minutos. No hay refresh token: al vencer hay que volver a iniciar sesión.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["email must be an email"]` | `email` falta o no es un email. |
+| `400` | `["password should not be empty", "password must be a string"]` | `password` falta, está vacío o no es string. |
+| `401` | `Credenciales inválidas` | No existe un usuario con ese email o la contraseña no coincide. Es el mismo mensaje en ambos casos. |
+
+---
+
+## Usuario actual
+
+### `GET /api/me/workspaces`
+
+Lista los workspaces donde el usuario autenticado tiene una membresía activa, con su rol en cada uno. **Requiere token.** No pide `X-Workspace-Id`.
+
+**Respuesta `200 OK`**
+
+```json
+[
+  {
+    "id": "0b6a1f9c-2d3e-4f5a-9b8c-7d6e5f4a3b2c",
+    "name": "Andes - Obras",
+    "role": "admin"
+  },
+  {
+    "id": "9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b",
+    "name": "Andes - Oficina central",
+    "role": "collaborator"
+  }
+]
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `id` | string (UUID) | Id del workspace. Es el valor que va en `X-Workspace-Id`. |
+| `name` | string | Nombre del workspace. |
+| `role` | string | Rol del usuario en ese workspace: `admin`, `instructor` o `collaborator`. |
+
+La lista viene ordenada por nombre del workspace. Si el usuario no tiene membresías activas, devuelve `[]`.
+
+**Errores:** solo los [comunes de rutas protegidas](#errores-comunes).
+
+---
+
+## Workspaces
+
+### `POST /api/workspaces/:workspaceId/members`
+
+Agrega a un usuario como miembro del workspace. **Requiere token y ser `admin` activo del workspace.**
+
+Según el email, puede pasar lo siguiente:
+
+| Situación | Resultado |
+|---|---|
+| No existe un usuario con ese email | Se crea el usuario y su membresía. |
+| El usuario existe y no es miembro del workspace | Se crea la membresía. `name` y `password` se ignoran: se conserva el usuario tal como estaba. |
+| El usuario existe y su membresía está inactiva | Se reactiva con el `role` enviado. `name` y `password` se ignoran. |
+| El usuario existe y ya es miembro activo | `409`. |
+
+Cada alta queda registrada como evento de auditoría del workspace.
+
+**Parámetros de ruta**
+
+| Parámetro | Tipo | Descripción |
+|---|---|---|
+| `workspaceId` | string (UUID) | Workspace al que se agrega el miembro. |
+
+**Headers**
+
+| Header | Requerido | Descripción |
+|---|---|---|
+| `Authorization` | Sí | `Bearer <accessToken>` |
+| `X-Workspace-Id` | No | Si se envía, debe ser igual a `:workspaceId`. |
+
+**Body**
+
+| Campo | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `name` | string | Sí | No vacío. Se le quitan los espacios de los extremos. |
+| `email` | string | Sí | Email válido. Se normaliza a minúsculas. |
+| `rut` | string | Sí | RUT válido (ver [Modelos compartidos](#modelos-compartidos)). |
+| `password` | string | Sí | Entre 8 y 72 caracteres. |
+| `role` | string | No | `collaborator` o `instructor`. Por defecto `collaborator`. No se puede asignar `admin`. |
+
+```json
+{
+  "name": "Pedro Fuentes",
+  "email": "pedro.fuentes@andes.example",
+  "rut": "18.567.890-K",
+  "password": "contraseña-segura",
+  "role": "instructor"
+}
+```
+
+**Respuesta `201 Created`**
+
+Devuelve el usuario agregado (el que se creó o el que ya existía):
+
+```json
+{
+  "id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+  "name": "Pedro Fuentes",
+  "email": "pedro.fuentes@andes.example",
+  "rut": "18567890-K"
+}
+```
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["name should not be empty", ...]` | `name` falta, está vacío o no es string. |
+| `400` | `["email must be an email"]` | `email` falta o no es un email. |
+| `400` | `["rut debe ser un RUT válido con formato 12345678-K"]` | `rut` falta, tiene un formato inválido o el dígito verificador no corresponde. |
+| `400` | `["password must be longer than or equal to 8 characters", ...]` | `password` falta, no es string o tiene menos de 8 caracteres. |
+| `400` | `["password must be shorter than or equal to 72 characters"]` | `password` tiene más de 72 caracteres. |
+| `400` | `["role must be one of the following values: collaborator, instructor"]` | `role` no es `collaborator` ni `instructor` (por ejemplo, `admin`). |
+| `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo del workspace pero no es `admin`. |
+| `409` | `El usuario ya es miembro del workspace` | El usuario ya tiene una membresía activa en el workspace. |
+| `409` | `El rut no coincide con el del usuario registrado con ese email` | Ya existe un usuario con ese email y su RUT es otro. |
+| `409` | `Ya existe un usuario con ese rut` | El email es nuevo pero el RUT ya pertenece a otro usuario. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
