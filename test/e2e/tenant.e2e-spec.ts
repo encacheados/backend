@@ -144,6 +144,44 @@ describe('Multi-tenant (e2e)', () => {
     });
   });
 
+  describe('GET /api/dashboard/summary', () => {
+    it('entrega el resumen del workspace del header al admin', async () => {
+      await request(app.getHttpServer())
+        .get('/api/dashboard/summary')
+        .set('Authorization', tokens.adminA)
+        .set('X-Workspace-Id', data.workspaceA)
+        .expect(200, {
+          activeCourses: 0,
+          draftCourses: 0,
+          enrolledPeople: 0,
+          compliancePercentage: null,
+        });
+    });
+
+    it('responde 403 si el usuario es miembro pero no admin', async () => {
+      await request(app.getHttpServer())
+        .get('/api/dashboard/summary')
+        .set('Authorization', tokens.collaboratorA)
+        .set('X-Workspace-Id', data.workspaceA)
+        .expect(403);
+    });
+
+    it('responde 403 si el admin no es miembro del workspace del header', async () => {
+      await request(app.getHttpServer())
+        .get('/api/dashboard/summary')
+        .set('Authorization', tokens.adminA)
+        .set('X-Workspace-Id', data.workspaceB)
+        .expect(403);
+    });
+
+    it('responde 400 sin X-Workspace-Id', async () => {
+      await request(app.getHttpServer())
+        .get('/api/dashboard/summary')
+        .set('Authorization', tokens.adminA)
+        .expect(400);
+    });
+  });
+
   describe('GET /api/workspace/context', () => {
     it('entrega el usuario y el workspace del header', async () => {
       const response = await request(app.getHttpServer())
