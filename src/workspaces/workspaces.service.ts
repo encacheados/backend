@@ -36,7 +36,10 @@ export class WorkspacesService {
     private readonly usersService: UsersService,
   ) {}
 
-  async getContext(currentUser: AuthenticatedUser, workspaceId: string): Promise<WorkspaceContext> {
+  async getContext(
+    currentUser: AuthenticatedUser,
+    workspaceId: string
+  ): Promise<WorkspaceContext> {
     const workspace = await this.prisma.workspace.findUnique({
       where: { id: workspaceId }, 
       select: { name: true }
