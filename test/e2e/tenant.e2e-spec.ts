@@ -22,6 +22,7 @@ describe('Multi-tenant (e2e)', () => {
 
   const newMember = () => ({ ...randomUserData(), password: 'secreto123' });
   const membersPath = (workspaceId: string) => `/api/workspaces/${workspaceId}/members`;
+  const coursesPath = (workspaceId: string) => `/api/workspaces/${workspaceId}/courses`;
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -59,6 +60,75 @@ describe('Multi-tenant (e2e)', () => {
 
     it('responde 401 sin token', async () => {
       await request(app.getHttpServer()).get('/api/me/workspaces').expect(401);
+    });
+  });
+
+  describe('GET /api/me/assignments', () => {
+    it('lista las asignaciones del workspace indicado en X-Workspace-Id', async () => {
+      await request(app.getHttpServer())
+        .get('/api/me/assignments')
+        .set('Authorization', tokens.collaboratorA)
+        .set('X-Workspace-Id', data.workspaceA)
+        .expect(200, []);
+    });
+
+    it('responde 400 sin X-Workspace-Id', async () => {
+      await request(app.getHttpServer())
+        .get('/api/me/assignments')
+        .set('Authorization', tokens.collaboratorA)
+        .expect(400);
+    });
+
+    it('responde 403 si el usuario no es miembro del workspace del header', async () => {
+      await request(app.getHttpServer())
+        .get('/api/me/assignments')
+        .set('Authorization', tokens.collaboratorA)
+        .set('X-Workspace-Id', data.workspaceB)
+        .expect(403);
+    });
+  });
+
+  describe('POST /api/workspaces/:workspaceId/courses', () => {
+    it('crea el curso en el workspace del admin', async () => {
+      const title = `Curso ${randomUserData().name}`;
+
+      await request(app.getHttpServer())
+        .post(coursesPath(data.workspaceA))
+        .set('Authorization', tokens.adminA)
+        .send({ title })
+        .expect(201, { title });
+
+      await expect(
+        prisma.course.count({ where: { title, workspaceId: data.workspaceA } }),
+      ).resolves.toBe(1);
+    });
+
+    it('responde 409 si el título ya existe en el workspace', async () => {
+      const title = `Curso ${randomUserData().name}`;
+      const create = () =>
+        request(app.getHttpServer())
+          .post(coursesPath(data.workspaceA))
+          .set('Authorization', tokens.adminA)
+          .send({ title });
+
+      await create().expect(201);
+      await create().expect(409);
+    });
+
+    it('responde 403 si el usuario es miembro pero no admin', async () => {
+      await request(app.getHttpServer())
+        .post(coursesPath(data.workspaceA))
+        .set('Authorization', tokens.collaboratorA)
+        .send({ title: 'Curso' })
+        .expect(403);
+    });
+
+    it('responde 403 si el usuario no es miembro del workspace', async () => {
+      await request(app.getHttpServer())
+        .post(coursesPath(data.workspaceB))
+        .set('Authorization', tokens.adminA)
+        .send({ title: 'Curso' })
+        .expect(403);
     });
   });
 
