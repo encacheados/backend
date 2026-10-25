@@ -1,19 +1,30 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { AssignmentStatus, Course, EntityType, Prisma } from '../generated/prisma/client';
-import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
+import { Injectable } from '@nestjs/common';
+import { AssignmentStatus, Prisma } from '../generated/prisma/client';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
-import { AuthenticatedUser } from '../auth/authenticated-user';
-import { NotFoundError } from 'rxjs';
 
 const COURSE_ASSIGNMENT_SELECT = {
   id: true,
-  courseVersion: true,
   status: true,
   startedAt: true,
-  dueAt: true
+  dueAt: true,
+  _count: {
+    select: { moduleProgress: { where: { completedAt: { not: null } } } },
+  },
+  courseVersion: {
+    select: {
+      id: true,
+      course: {
+        select: {
+          id: true,
+          title: true
+        }
+      },
+      _count: {select: {modules: true}}
+    }
+  },
 } satisfies Prisma.CourseAssignmentSelect;
 
-export type CourseAssignmentsResponse = {
+export type AssignmentsResponse = {
     assignmentId: string,
     courseId: string,
     courseVersionId: string,
@@ -24,53 +35,31 @@ export type CourseAssignmentsResponse = {
     progressPercentage: number
 }
 
-export type CourseResponse = Pick<Course, 'title'>;
-
 @Injectable()
 export class AssignmentsService {
   constructor(@InjectTenantPrisma() private readonly tenantPrisma: TenantPrismaClient) {}
 
   async listForUser(
-    workspaceId: string,
-    currentUser: AuthenticatedUser,
-  ): Promise<CourseAssignmentsResponse[]> {
-    try {
-      const courseAssignment = await this.tenantPrisma.courseAssignment.findMany({
-        where: { workspaceId, userId: currentUser.id },
-        select: COURSE_ASSIGNMENT_SELECT
-      })
-      if (!courseAssignment) {
-        throw new NotFoundException("El usuario no tiene cursos asignados dentro de este workspace")
-      }
+    userId: string,
+  ): Promise<AssignmentsResponse[]> {
+    
+    const assignments = await this.tenantPrisma.courseAssignment.findMany({
+      where: { userId },
+      select: COURSE_ASSIGNMENT_SELECT,
+      orderBy: [{ dueAt: {sort: 'asc', nulls: 'last'}}]
+    });
 
-      const assignmentData: CourseAssignmentsResponse[] = [];
-      for(let assignment of courseAssignment) {
-        const course = await this.tenantPrisma.course.findUnique({
-          where: {id: assignment.courseVersion.courseId}
-        })
-        if (!course) continue
-
-        assignmentData.push({
-          assignmentId: assignment.id.toString(),
-          courseId: course.id,
-          courseVersionId: assignment.courseVersion.id,
-          title: course.title,
-          status: assignment.status,
-          startedAt: assignment.startedAt,
-          dueAt: assignment.dueAt,
-          progressPercentage: 0          
-        })
-      }
-      return assignmentData
-    } catch (error) {
-      if (isPrismaError(error, PrismaErrorCode.UniqueConstraint)) {
-        throw this.duplicateTitle();
-      }
-      throw error;
-    }
-  }
-
-  private duplicateTitle(): ConflictException {
-    return new ConflictException('Ya existe un curso con ese título en el workspace');
+    return assignments.map(({ id, courseVersion, _count, ...assignment }) => {
+      const totalModules = courseVersion._count.modules;
+      return {
+        assignmentId: id.toString(),
+        courseId: courseVersion.course.id,
+        courseVersionId: courseVersion.id,
+        title: courseVersion.course.title,
+        ...assignment,
+        progressPercentage:
+          totalModules === 0 ? 0 : Math.round((_count.moduleProgress / totalModules) * 100),
+      };
+    });
   }
 }

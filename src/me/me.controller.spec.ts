@@ -1,5 +1,6 @@
 import { Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
+import { AssignmentsService } from '../assignments/assignments.service';
 import { SKIP_TENANT_KEY } from '../common/tenant/skip-tenant.decorator';
 import { MeController } from './me.controller';
 import { WorkspacesService } from '../workspaces/workspaces.service';
@@ -7,6 +8,7 @@ import { WorkspacesService } from '../workspaces/workspaces.service';
 describe('MeController', () => {
   let controller: MeController;
   const service = { listForUser: jest.fn() };
+  const assignmentsService = { listForUser: jest.fn() };
 
   const user = {
     id: '3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70',
@@ -19,7 +21,10 @@ describe('MeController', () => {
     jest.resetAllMocks();
     const moduleRef = await Test.createTestingModule({
       controllers: [MeController],
-      providers: [{ provide: WorkspacesService, useValue: service }],
+      providers: [
+        { provide: WorkspacesService, useValue: service },
+        { provide: AssignmentsService, useValue: assignmentsService },
+      ],
     }).compile();
     controller = moduleRef.get(MeController);
   });
@@ -32,7 +37,21 @@ describe('MeController', () => {
     expect(service.listForUser).toHaveBeenCalledWith(user.id);
   });
 
-  it('no exige X-Workspace-Id', () => {
-    expect(new Reflector().get(SKIP_TENANT_KEY, MeController)).toBe(true);
+  it('no exige X-Workspace-Id para listar los workspaces', () => {
+    expect(new Reflector().get(SKIP_TENANT_KEY, MeController.prototype.listWorkspaces)).toBe(true);
+  });
+
+  it('lista las asignaciones del usuario autenticado en el workspace activo', async () => {
+    const assignments = [{ assignmentId: '1', title: 'Inducción', progressPercentage: 0 }];
+    assignmentsService.listForUser.mockResolvedValue(assignments);
+
+    await expect(controller.listAssignments(user)).resolves.toEqual(assignments);
+    expect(assignmentsService.listForUser).toHaveBeenCalledWith(user.id);
+  });
+
+  it('exige X-Workspace-Id para listar las asignaciones', () => {
+    const reflector = new Reflector();
+    expect(reflector.get(SKIP_TENANT_KEY, MeController)).toBeUndefined();
+    expect(reflector.get(SKIP_TENANT_KEY, MeController.prototype.listAssignments)).toBeUndefined();
   });
 });
