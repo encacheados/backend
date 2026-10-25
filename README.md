@@ -56,10 +56,10 @@ El tenant es el **workspace**. Un usuario puede ser miembro de varios, y cada re
 
 | Respuesta | Cuándo |
 |---|---|
-| `400` | Falta el header, no es un UUID o no coincide con el `:workspaceId` de la ruta |
+| `400` | Falta el header o no es un UUID |
 | `403` | El usuario no es miembro activo de ese workspace, o le falta el rol que pide la ruta |
 
-Las rutas que ya traen `:workspaceId` (por ejemplo `POST /api/workspaces/:workspaceId/members`) funcionan también sin el header. Si viene, tiene que coincidir con la ruta.
+Ninguna ruta lleva el id del workspace en la URL: el header es la única forma de indicarlo, también para las operaciones sobre el workspace mismo (`/api/workspace/members`, `/api/workspace/context`). Las rutas nuevas deben seguir esta convención y obtener el id con `@CurrentWorkspace()`.
 
 ### Para el backend
 

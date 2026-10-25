@@ -21,14 +21,14 @@ El token se obtiene en `POST /api/auth/login` y dura **30 minutos**. Identifica 
 
 ### Workspace (multi-tenant)
 
-Las rutas que operan dentro de un workspace lo toman del header `X-Workspace-Id` o del parámetro `:workspaceId` de la ruta:
+Las rutas que operan dentro de un workspace lo reciben **solo** por el header `X-Workspace-Id`. Ninguna ruta lleva el id del workspace en la URL:
 
 ```
 X-Workspace-Id: <uuid del workspace>
 ```
 
-- Si la ruta trae `:workspaceId`, el header es opcional. Si viene, tiene que coincidir con el de la ruta.
 - El usuario debe ser miembro **activo** del workspace.
+- Para cambiar de workspace basta con cambiar el header; no hace falta otro token.
 - `GET /api/me/workspaces` entrega los workspaces disponibles para elegir.
 - El header se valida en **todas** las rutas, incluso en las públicas: si se envía, tiene que ser un UUID.
 
@@ -67,6 +67,7 @@ Estos errores pueden ocurrir en cualquier ruta del grupo que se indica y no se r
 | `400` | `X-Workspace-Id debe ser un UUID` | Se envió el header `X-Workspace-Id` pero no es un UUID. |
 | `404` | `Cannot <MÉTODO> /api/<ruta>` | La ruta no existe. |
 | `500` | `Internal server error` | Error no controlado del servidor. |
+| `500` | `Error interno al acceder a la base de datos` | Error de base de datos que la ruta no tiene contemplado. |
 
 **Rutas protegidas** (requieren token)
 
@@ -80,9 +81,7 @@ Estos errores pueden ocurrir en cualquier ruta del grupo que se indica y no se r
 
 | Código | `message` | Cuándo |
 |---|---|---|
-| `400` | `Falta el header X-Workspace-Id` | No viene el header y la ruta no trae `:workspaceId`. |
-| `400` | `workspaceId debe ser un UUID` | El `:workspaceId` de la ruta no es un UUID. |
-| `400` | `X-Workspace-Id no coincide con el workspace de la ruta` | El header y el `:workspaceId` apuntan a workspaces distintos. |
+| `400` | `Falta el header X-Workspace-Id` | No viene el header. |
 | `403` | `No eres miembro activo de este workspace` | El usuario no pertenece al workspace, su membresía está inactiva o el workspace no existe. |
 
 ### Modelos compartidos
@@ -116,7 +115,10 @@ La contraseña y su hash nunca se devuelven.
 | `GET` | [`/api/health`](#get-apihealth) | Pública |
 | `POST` | [`/api/auth/login`](#post-apiauthlogin) | Pública |
 | `GET` | [`/api/me/workspaces`](#get-apimeworkspaces) | Token |
-| `POST` | [`/api/workspaces/:workspaceId/members`](#post-apiworkspacesworkspaceidmembers) | Token + admin del workspace |
+| `GET` | [`/api/me/assignments`](#get-apimeassignments) | Token + workspace |
+| `GET` | [`/api/workspace/context`](#get-apiworkspacecontext) | Token + workspace |
+| `POST` | [`/api/workspace/members`](#post-apiworkspacemembers) | Token + workspace + admin |
+| `POST` | [`/api/courses`](#post-apicourses) | Token + workspace + admin |
 
 ---
 
@@ -225,11 +227,62 @@ La lista viene ordenada por nombre del workspace. Si el usuario no tiene membres
 
 **Errores:** solo los [comunes de rutas protegidas](#errores-comunes).
 
+### `GET /api/me/assignments`
+
+Lista los cursos asignados al usuario autenticado en el workspace del header. **Requiere token y `X-Workspace-Id`.**
+
+**Respuesta `200 OK`**
+
+```json
+[
+  {
+    "assignmentId": "1",
+    "courseId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+    "courseVersionId": "8a7b6c5d-4e3f-4a2b-9c1d-0e9f8a7b6c5d",
+    "title": "Protección de datos personales",
+    "status": "in_progress",
+    "startedAt": "2026-10-20T12:00:00.000Z",
+    "dueAt": "2026-10-31T02:59:00.000Z",
+    "progressPercentage": 45
+  }
+]
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `assignmentId` | string | Id de la asignación. |
+| `courseId` | string (UUID) | Id del curso. |
+| `courseVersionId` | string (UUID) | Id de la versión asignada. |
+| `title` | string | Título del curso. |
+| `status` | string | `pending`, `in_progress`, `completed` o `expired`. |
+| `startedAt` | string \| null | Fecha de inicio en ISO 8601 (UTC). `null` si no ha empezado. |
+| `dueAt` | string \| null | Fecha límite en ISO 8601 (UTC). `null` si no tiene plazo. |
+| `progressPercentage` | number | Entero de 0 a 100: módulos completados sobre módulos de la versión. `0` si la versión no tiene módulos. |
+
+La lista viene ordenada por `dueAt` ascendente, con las asignaciones sin plazo al final. Si el usuario no tiene asignaciones, devuelve `[]`.
+
+**Errores:** solo los [comunes de rutas de workspace](#errores-comunes).
+
 ---
 
-## Workspaces
+## Workspace activo
 
-### `POST /api/workspaces/:workspaceId/members`
+### `GET /api/workspace/context`
+
+Entrega el usuario autenticado y el workspace del header, para la cabecera de los homes. **Requiere token y `X-Workspace-Id`.**
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "user": { "id": "6f1c2b9e-3a4d-4e5f-8a7b-1c2d3e4f5a6b", "name": "Catalina Morales" },
+  "workspace": { "id": "0b6a1f9c-2d3e-4f5a-9b8c-7d6e5f4a3b2c", "name": "Capacitación interna" }
+}
+```
+
+**Errores:** solo los [comunes de rutas de workspace](#errores-comunes).
+
+### `POST /api/workspace/members`
 
 Agrega a un usuario como miembro del workspace. **Requiere token y ser `admin` activo del workspace.**
 
@@ -244,18 +297,12 @@ Según el email, puede pasar lo siguiente:
 
 Cada alta queda registrada como evento de auditoría del workspace.
 
-**Parámetros de ruta**
-
-| Parámetro | Tipo | Descripción |
-|---|---|---|
-| `workspaceId` | string (UUID) | Workspace al que se agrega el miembro. |
-
 **Headers**
 
 | Header | Requerido | Descripción |
 |---|---|---|
 | `Authorization` | Sí | `Bearer <accessToken>` |
-| `X-Workspace-Id` | No | Si se envía, debe ser igual a `:workspaceId`. |
+| `X-Workspace-Id` | Sí | Workspace al que se agrega el miembro. |
 
 **Body**
 
@@ -304,5 +351,39 @@ Devuelve el usuario agregado (el que se creó o el que ya existía):
 | `409` | `El usuario ya es miembro del workspace` | El usuario ya tiene una membresía activa en el workspace. |
 | `409` | `El rut no coincide con el del usuario registrado con ese email` | Ya existe un usuario con ese email y su RUT es otro. |
 | `409` | `Ya existe un usuario con ese rut` | El email es nuevo pero el RUT ya pertenece a otro usuario. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+---
+
+## Cursos
+
+### `POST /api/courses`
+
+Crea un curso en el workspace del header. **Requiere token, `X-Workspace-Id` y ser `admin` activo del workspace.** La creación queda registrada como evento de auditoría.
+
+**Body**
+
+| Campo | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `title` | string | Sí | No vacío. Se le quitan los espacios de los extremos. Único dentro del workspace. |
+
+```json
+{ "title": "Inducción de seguridad" }
+```
+
+**Respuesta `201 Created`**
+
+```json
+{ "title": "Inducción de seguridad" }
+```
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["title should not be empty", ...]` | `title` falta, está vacío o no es string. |
+| `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo pero no `admin`. |
+| `409` | `Ya existe un curso con ese título en el workspace` | Otro curso del workspace tiene el mismo título. |
 
 También aplican los [errores comunes de rutas de workspace](#errores-comunes).

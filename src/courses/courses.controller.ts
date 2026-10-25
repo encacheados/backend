@@ -1,18 +1,19 @@
-import { Body, Controller, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Post, UseGuards } from '@nestjs/common';
 import { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { CurrentWorkspace } from '../common/tenant/current-workspace.decorator';
 import { WorkspaceAdminGuard } from '../workspaces/workspace-admin.guard';
 import { CourseResponse, CoursesService } from './courses.service';
 import { CreateCourseDto } from './dto/create-course.dto';
 
-@Controller('workspaces/:workspaceId/courses')
+@Controller('courses')
 export class CoursesController {
   constructor(private readonly coursesService: CoursesService) {}
 
   @Post()
   @UseGuards(WorkspaceAdminGuard)
   create(
-    @Param('workspaceId') workspaceId: string,
+    @CurrentWorkspace() workspaceId: string,
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: CreateCourseDto,
   ): Promise<CourseResponse> {

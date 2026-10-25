@@ -21,8 +21,8 @@ describe('Multi-tenant (e2e)', () => {
   const tokens: Record<string, string> = {};
 
   const newMember = () => ({ ...randomUserData(), password: 'secreto123' });
-  const membersPath = (workspaceId: string) => `/api/workspaces/${workspaceId}/members`;
-  const coursesPath = (workspaceId: string) => `/api/workspaces/${workspaceId}/courses`;
+  const membersPath = '/api/workspace/members';
+  const coursesPath = '/api/courses';
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -88,13 +88,14 @@ describe('Multi-tenant (e2e)', () => {
     });
   });
 
-  describe('POST /api/workspaces/:workspaceId/courses', () => {
-    it('crea el curso en el workspace del admin', async () => {
+  describe('POST /api/courses', () => {
+    it('crea el curso en el workspace del header', async () => {
       const title = `Curso ${randomUserData().name}`;
 
       await request(app.getHttpServer())
-        .post(coursesPath(data.workspaceA))
+        .post(coursesPath)
         .set('Authorization', tokens.adminA)
+        .set('X-Workspace-Id', data.workspaceA)
         .send({ title })
         .expect(201, { title });
 
@@ -107,37 +108,71 @@ describe('Multi-tenant (e2e)', () => {
       const title = `Curso ${randomUserData().name}`;
       const create = () =>
         request(app.getHttpServer())
-          .post(coursesPath(data.workspaceA))
+          .post(coursesPath)
           .set('Authorization', tokens.adminA)
+          .set('X-Workspace-Id', data.workspaceA)
           .send({ title });
 
       await create().expect(201);
       await create().expect(409);
     });
 
+    it('responde 400 sin X-Workspace-Id', async () => {
+      await request(app.getHttpServer())
+        .post(coursesPath)
+        .set('Authorization', tokens.adminA)
+        .send({ title: 'Curso' })
+        .expect(400);
+    });
+
     it('responde 403 si el usuario es miembro pero no admin', async () => {
       await request(app.getHttpServer())
-        .post(coursesPath(data.workspaceA))
+        .post(coursesPath)
         .set('Authorization', tokens.collaboratorA)
+        .set('X-Workspace-Id', data.workspaceA)
         .send({ title: 'Curso' })
         .expect(403);
     });
 
     it('responde 403 si el usuario no es miembro del workspace', async () => {
       await request(app.getHttpServer())
-        .post(coursesPath(data.workspaceB))
+        .post(coursesPath)
         .set('Authorization', tokens.adminA)
+        .set('X-Workspace-Id', data.workspaceB)
         .send({ title: 'Curso' })
         .expect(403);
     });
   });
 
-  describe('POST /api/workspaces/:workspaceId/members', () => {
+  describe('GET /api/workspace/context', () => {
+    it('entrega el usuario y el workspace del header', async () => {
+      const response = await request(app.getHttpServer())
+        .get('/api/workspace/context')
+        .set('Authorization', tokens.collaboratorA)
+        .set('X-Workspace-Id', data.workspaceA)
+        .expect(200);
+
+      expect(response.body).toEqual({
+        user: { id: data.collaboratorA, name: expect.any(String) },
+        workspace: { id: data.workspaceA, name: expect.any(String) },
+      });
+    });
+
+    it('responde 403 si el usuario no es miembro del workspace', async () => {
+      await request(app.getHttpServer())
+        .get('/api/workspace/context')
+        .set('Authorization', tokens.collaboratorA)
+        .set('X-Workspace-Id', data.workspaceB)
+        .expect(403);
+    });
+  });
+
+  describe('POST /api/workspace/members', () => {
     it('agrega el miembro y registra la auditoría en el workspace del admin', async () => {
       const member = newMember();
 
       const response = await request(app.getHttpServer())
-        .post(membersPath(data.workspaceA))
+        .post(membersPath)
         .set('Authorization', tokens.adminA)
         .set('X-Workspace-Id', data.workspaceA)
         .send(member)
@@ -156,32 +191,33 @@ describe('Multi-tenant (e2e)', () => {
 
     it('responde 403 si el usuario no es miembro del workspace', async () => {
       await request(app.getHttpServer())
-        .post(membersPath(data.workspaceB))
+        .post(membersPath)
         .set('Authorization', tokens.adminA)
+        .set('X-Workspace-Id', data.workspaceB)
         .send(newMember())
         .expect(403);
     });
 
     it('responde 403 si el usuario es miembro pero no admin', async () => {
       await request(app.getHttpServer())
-        .post(membersPath(data.workspaceA))
+        .post(membersPath)
         .set('Authorization', tokens.collaboratorA)
+        .set('X-Workspace-Id', data.workspaceA)
         .send(newMember())
         .expect(403);
     });
 
-    it('responde 400 si el header y la ruta apuntan a workspaces distintos', async () => {
+    it('responde 400 sin X-Workspace-Id', async () => {
       await request(app.getHttpServer())
-        .post(membersPath(data.workspaceA))
+        .post(membersPath)
         .set('Authorization', tokens.adminA)
-        .set('X-Workspace-Id', data.workspaceB)
         .send(newMember())
         .expect(400);
     });
 
     it('responde 400 si X-Workspace-Id no es un UUID', async () => {
       await request(app.getHttpServer())
-        .post(membersPath(data.workspaceA))
+        .post(membersPath)
         .set('Authorization', tokens.adminA)
         .set('X-Workspace-Id', 'no-es-uuid')
         .send(newMember())
