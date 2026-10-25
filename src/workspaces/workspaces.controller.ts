@@ -1,10 +1,10 @@
-import { Body, Controller, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Param, Post, UseGuards, Get } from '@nestjs/common';
 import { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { UserResponse } from '../users/users.service';
 import { AddMemberDto } from './dto/add-member.dto';
 import { WorkspaceAdminGuard } from './workspace-admin.guard';
-import { WorkspacesService } from './workspaces.service';
+import { WorkspacesService, WorkspaceContext } from './workspaces.service';
 import { CreateCourseDto } from '../courses/dto/create-course.dto';
 import { CourseResponse, CoursesService } from '../courses/courses.service';
 
@@ -35,4 +35,12 @@ export class WorkspacesController {
     return this.coursesService.create(workspaceId, user.id, dto)
   }
 
+
+  @Get(':workspaceId/context')
+  getContext(
+    @Param('workspaceId') workspaceId: string,
+    @CurrentUser() user: AuthenticatedUser
+  ) : Promise<WorkspaceContext> {
+    return this.workspacesService.getContext(user, workspaceId)
+  }
 }

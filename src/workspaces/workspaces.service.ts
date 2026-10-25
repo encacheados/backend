@@ -1,15 +1,31 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { EntityType, Prisma, UserRole, UserStatus } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { PrismaService } from '../prisma/prisma.service';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
 import { UserResponse, UsersService } from '../users/users.service';
 import { AddMemberDto, InvitableRole } from './dto/add-member.dto';
+import { AuthenticatedUser } from '../auth/authenticated-user';
 
 export interface UserWorkspaceSummary {
   id: string;
   name: string;
   role: UserRole;
+}
+
+interface UserData {
+  id: string;
+  name: string;
+}
+
+interface WorkspaceData {
+  id: string;
+  name: string;
+}
+
+export interface WorkspaceContext {
+  user: UserData;
+  workspace: WorkspaceData;
 }
 
 @Injectable()
@@ -19,6 +35,20 @@ export class WorkspacesService {
     @InjectTenantPrisma() private readonly tenantPrisma: TenantPrismaClient,
     private readonly usersService: UsersService,
   ) {}
+
+  async getContext(currentUser: AuthenticatedUser, workspaceId: string): Promise<WorkspaceContext> {
+    const workspace = await this.prisma.workspace.findUnique({
+      where: { id: workspaceId }, 
+      select: { name: true }
+    });
+    if (!workspace) {
+      throw new NotFoundException("No hay un workspace con el id otorgado")
+    }
+    return {
+      user: {id: currentUser.id, name: currentUser.name},
+      workspace: {id: workspaceId, name: workspace.name}
+    }
+  }
 
   async listForUser(userId: string): Promise<UserWorkspaceSummary[]> {
     const memberships = await this.prisma.userWorkspace.findMany({
