@@ -185,6 +185,7 @@ model Course {
 
   versions CourseVersion[]
 
+  @@unique([title, workspaceId])
   @@index([workspaceId])
   @@map("courses")
 }
