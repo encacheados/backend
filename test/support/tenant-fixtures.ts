@@ -81,6 +81,7 @@ export async function deleteTenantFixtures(
 
   await prisma.auditEvent.deleteMany({ where: inWorkspaces });
   await prisma.course.deleteMany({ where: inWorkspaces });
+  await prisma.teamUser.deleteMany({ where: inWorkspaces });
   await prisma.team.deleteMany({ where: inWorkspaces });
   await prisma.userWorkspace.deleteMany({ where: inWorkspaces });
   await prisma.workspace.deleteMany({ where: { id: { in: [workspaceA, workspaceB] } } });

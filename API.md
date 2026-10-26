@@ -119,6 +119,8 @@ La contraseña y su hash nunca se devuelven.
 | `GET` | [`/api/workspace/context`](#get-apiworkspacecontext) | Token + workspace |
 | `POST` | [`/api/workspace/members`](#post-apiworkspacemembers) | Token + workspace + admin |
 | `POST` | [`/api/courses`](#post-apicourses) | Token + workspace + admin |
+| `POST` | [`/api/teams`](#post-apiteams) | Token + workspace + admin |
+| `PATCH` | [`/api/teams/assign-members`](#patch-apiteamsassign-members) | Token + workspace + admin |
 | `GET` | [`/api/dashboard/summary`](#get-apidashboardsummary) | Token + workspace + admin |
 | `GET` | [`/api/dashboard/team-compliance`](#get-apidashboardteam-compliance) | Token + workspace + admin |
 
@@ -389,6 +391,103 @@ Crea un curso en el workspace del header. **Requiere token, `X-Workspace-Id` y s
 | `409` | `Ya existe un curso con ese título en el workspace` | Otro curso del workspace tiene el mismo título. |
 
 También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+---
+
+## Equipos
+
+Todas las rutas de esta sección **requieren token, `X-Workspace-Id` y ser `admin` activo del workspace**.
+
+**Reglas de membresía**
+
+- **Quiénes pueden ser miembros:** solo colaboradores (`collaborator`) activos del workspace. No se puede agregar a instructores, administradores ni miembros desactivados.
+- **Ids repetidos:** si `membersIds` repite un id, se considera una sola vez.
+- **Historial:** una persona puede salir de un equipo y volver. Al reincorporarse se crea una membresía nueva y la anterior se conserva con su fecha de salida.
+- **Auditoría:** cada persona que entra a un equipo queda registrada como evento de auditoría, además del evento de creación del equipo.
+
+**Errores de la sección**, además de los [errores comunes de rutas de workspace](#errores-comunes):
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["each value in membersIds must be a UUID"]` | Algún elemento de `membersIds` no es un UUID. |
+| `400` | `["each value in membersIds must be a UUID", "membersIds must be an array"]` | `membersIds` viene pero no es un arreglo. |
+| `400` | `Todos los miembros deben ser colaboradores activos del workspace` | Algún id no corresponde a un colaborador activo del workspace. No se crea ni modifica nada. |
+| `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo pero no `admin`. |
+
+### `POST /api/teams`
+
+Crea un equipo en el workspace del header, opcionalmente con sus miembros.
+
+**Body**
+
+| Campo | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `name` | string | Sí | No vacío. Se le quitan los espacios de los extremos. Único dentro del workspace. |
+| `membersIds` | string[] (UUID) | No | Ids de usuario de los miembros iniciales. Si no viene, el equipo se crea vacío. |
+
+```json
+{
+  "name": "Ventas",
+  "membersIds": ["3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70", "4a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"]
+}
+```
+
+**Respuesta `201 Created`**
+
+```json
+{
+  "id": "2b3c4d5e-6f70-4a1b-8c2d-3e4f5a6b7c8d",
+  "name": "Ventas",
+  "members": ["3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70", "4a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"]
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `id` | string (UUID) | Id del equipo. Es el `teamId` que usa `PATCH /api/teams/assign-members`. |
+| `name` | string | Nombre del equipo. |
+| `members` | string[] (UUID) | Ids de los miembros agregados, sin repetidos. |
+
+**Errores**, además de los de la sección:
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["name should not be empty", ...]` | `name` falta, está vacío o no es string. |
+| `409` | `Ya existe un equipo con ese nombre en el workspace` | Otro equipo del workspace tiene el mismo nombre. |
+
+### `PATCH /api/teams/assign-members`
+
+Agrega miembros a un equipo existente. Es idempotente: se puede enviar la lista completa de miembros sin efectos sobre quienes ya están.
+
+| Situación de cada usuario | Resultado |
+|---|---|
+| Ya es miembro activo del equipo | No se modifica ni se registra nada. |
+| Estuvo en el equipo y salió | Se reincorpora con una membresía nueva. Se registra como «reincorporado». |
+| Nunca estuvo en el equipo | Se agrega. Se registra como «agregado». |
+
+**Body**
+
+| Campo | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `teamId` | string (UUID) | Sí | Equipo del workspace del header. |
+| `membersIds` | string[] (UUID) | No | Ids de usuario a agregar. Si no viene o viene vacío, no se hace nada. |
+
+```json
+{
+  "teamId": "2b3c4d5e-6f70-4a1b-8c2d-3e4f5a6b7c8d",
+  "membersIds": ["3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70"]
+}
+```
+
+**Respuesta `200 OK`** sin cuerpo.
+
+**Errores**, además de los de la sección:
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["teamId must be a UUID"]` | `teamId` falta o no es un UUID. |
+| `404` | `No existe un equipo con id <teamId>` | El equipo no existe o pertenece a otro workspace. |
+| `409` | `Otro cambio simultáneo agregó a uno de los miembros al equipo` | Otra solicitud agregó a la misma persona al mismo tiempo. Reintentar la solicitud la deja en el estado esperado. |
 
 ---
 
