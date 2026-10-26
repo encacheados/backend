@@ -59,6 +59,7 @@ model Organization {
   id   String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name String
   rut  String? @unique
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   workspaces Workspace[]
 
@@ -69,6 +70,7 @@ model Workspace {
   id             String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name           String
   organizationId String @map("organization_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict, map: "fk_workspaces_organization")
 
@@ -90,6 +92,7 @@ model User {
   email    String @unique(map: "users_email_unique_idx")
   rut      String @unique
   passHash String @map("pass_hash")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   memberships UserWorkspace[]
 
@@ -102,6 +105,7 @@ model UserWorkspace {
   role          UserRole   @default(collaborator) @map("user_role")
   status        UserStatus @default(active) @map("user_status")
   deactivatedAt DateTime?  @map("deactivated_at") @db.Timestamptz
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   user      User      @relation(fields: [userId], references: [id], onDelete: Restrict, map: "fk_users_workspace_users")
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, map: "fk_users_workspace_workspace")
@@ -122,6 +126,7 @@ model Team {
   id          String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   workspaceId String @map("workspace_id") @db.Uuid
   name        String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, map: "fk_teams_workspace")
 
@@ -180,6 +185,7 @@ model Course {
   id          String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   title       String
   workspaceId String @map("workspace_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, map: "fk_courses_workspace")
 
@@ -202,6 +208,7 @@ model CourseVersion {
   // CHECK > 0 en migración manual
   maxAttempts   Int?          @map("max_attempts")
   publishedAt   DateTime?     @map("published_at") @db.Timestamptz
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   course Course @relation(fields: [courseId], references: [id], onDelete: Restrict, map: "fk_course_versions_course")
 
@@ -221,6 +228,7 @@ model Module {
   title           String
   instructions    String?
   position        Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   courseVersion CourseVersion @relation(fields: [courseVersionId], references: [id], onDelete: Restrict, map: "fk_modules_course_version")
 
@@ -237,6 +245,7 @@ model Resource {
   mimeType    String @map("mime_type")
   storagePath String @map("storage_path")
   contentHash Bytes? @map("content_hash")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   module Module @relation(fields: [moduleId], references: [id], onDelete: Restrict, map: "fk_resources_module")
 
@@ -250,6 +259,7 @@ model Question {
   id              String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   courseVersionId String @map("course_version_id") @db.Uuid
   prompt          String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   courseVersion CourseVersion @relation(fields: [courseVersionId], references: [id], onDelete: Restrict, map: "fk_questions_course_version")
 
@@ -264,6 +274,7 @@ model QuestionOption {
   questionId String  @map("question_id") @db.Uuid
   content    String
   isCorrect  Boolean @default(false) @map("is_correct")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   question Question @relation(fields: [questionId], references: [id], onDelete: Restrict, map: "fk_question_options_question")
 

@@ -54,7 +54,14 @@ describe('Multi-tenant (e2e)', () => {
         .expect(200);
 
       expect(response.body).toEqual([
-        { id: data.workspaceA, name: expect.any(String), role: 'admin' },
+        {
+          id: data.workspaceA,
+          name: expect.any(String),
+          role: 'admin',
+          members: expect.any(Number),
+          companyName: expect.stringMatching(/^Org /),
+          createdAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+        },
       ]);
     });
 

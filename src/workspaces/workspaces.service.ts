@@ -11,6 +11,9 @@ export interface UserWorkspaceSummary {
   id: string;
   name: string;
   role: UserRole;
+  members: number;
+  companyName: string;
+  createdAt: string;
 }
 
 interface UserData {
@@ -27,6 +30,23 @@ export interface WorkspaceContext {
   user: UserData;
   workspace: WorkspaceData;
 }
+
+//select: { role: true, workspace: { select: { id: true, name: true } } },
+const USER_WORKSPACE_LIST_SELECT = {
+  role: true,
+  workspace: {
+    select: {
+      id: true,
+      name: true,
+      createdAt: true,
+      organization: { select: { name: true } },
+      _count: {
+        select: { members: { where: { status: UserStatus.active } } },
+      },
+    },
+  },
+} satisfies Prisma.UserWorkspaceSelect;
+
 
 @Injectable()
 export class WorkspacesService {
@@ -56,10 +76,18 @@ export class WorkspacesService {
   async listForUser(userId: string): Promise<UserWorkspaceSummary[]> {
     const memberships = await this.prisma.userWorkspace.findMany({
       where: { userId, status: UserStatus.active },
-      select: { role: true, workspace: { select: { id: true, name: true } } },
+      select: USER_WORKSPACE_LIST_SELECT,
       orderBy: { workspace: { name: 'asc' } },
     });
-    return memberships.map(({ role, workspace }) => ({ ...workspace, role }));
+    return memberships.map(({ role, workspace }) => ({
+      id: workspace.id,
+      name: workspace.name,
+      role,
+      members: workspace._count.members,
+      companyName: workspace.organization.name,
+      createdAt: workspace.createdAt.toISOString().slice(0, 10),
+    }));
+
   }
 
   async addMember(
