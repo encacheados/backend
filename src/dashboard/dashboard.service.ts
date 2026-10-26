@@ -1,18 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
-import { AssignmentStatus, Prisma, VersionStatus } from '../generated/prisma/client';
+import { compliancePercentage } from '../assignments/compliance';
+import { Prisma, VersionStatus } from '../generated/prisma/client';
 
 export interface SummaryResponse {
   activeCourses: number;
   draftCourses: number;
   enrolledPeople: number;
   compliancePercentage: number | null;
-}
-
-interface DueAssignment {
-  status: AssignmentStatus;
-  completedAt: Date | null;
-  dueAt: Date | null;
 }
 
 @Injectable()
@@ -45,20 +40,7 @@ export class DashboardService {
       activeCourses,
       draftCourses,
       enrolledPeople: enrolledPeople.length,
-      compliancePercentage: this.compliancePercentage(dueAssignments),
+      compliancePercentage: compliancePercentage(dueAssignments),
     };
-  }
-
-  private compliancePercentage(dueAssignments: DueAssignment[]): number | null {
-    if (dueAssignments.length === 0) return null;
-
-    const completedOnTime = dueAssignments.filter(
-      ({ status, completedAt, dueAt }) =>
-        status === AssignmentStatus.completed &&
-        completedAt !== null &&
-        dueAt !== null &&
-        completedAt <= dueAt,
-    ).length;
-    return Math.round((completedOnTime / dueAssignments.length) * 100);
   }
 }
