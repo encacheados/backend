@@ -1,10 +1,27 @@
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { Prisma } from '../generated/prisma/client';
 import { TENANT_PRISMA } from '../prisma/tenant-prisma';
 import { TeamsService } from './teams.service';
 
+function prismaError(code: string): Prisma.PrismaClientKnownRequestError {
+  return new Prisma.PrismaClientKnownRequestError('error', { code, clientVersion: 'test' });
+}
+
 describe('TeamsService', () => {
   let service: TeamsService;
-  const tenantPrisma = { team: { findMany: jest.fn() } };
+  const tx = {
+    userWorkspace: { count: jest.fn() },
+    team: { create: jest.fn() },
+    teamUser: { createMany: jest.fn() },
+    auditEvent: { create: jest.fn() },
+  };
+  const tenantPrisma = { team: { findMany: jest.fn() }, $transaction: jest.fn() };
+
+  const teamId = '2b3c4d5e-6f70-4a1b-8c2d-3e4f5a6b7c8d';
+  const adminId = '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a';
+  const workspaceId = '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+  const memberIds = ['3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70', '4a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'];
 
   const dueAt = new Date('2026-10-20T23:59:00Z');
   const onTime = { status: 'completed', completedAt: new Date('2026-10-19T12:00:00Z'), dueAt };
@@ -13,6 +30,11 @@ describe('TeamsService', () => {
 
   beforeEach(async () => {
     jest.resetAllMocks();
+    tenantPrisma.$transaction.mockImplementation((callback: (client: typeof tx) => unknown) =>
+      callback(tx),
+    );
+    tx.userWorkspace.count.mockResolvedValue(memberIds.length);
+    tx.team.create.mockResolvedValue({ id: teamId, name: 'Ventas' });
     const moduleRef = await Test.createTestingModule({
       providers: [TeamsService, { provide: TENANT_PRISMA, useValue: tenantPrisma }],
     }).compile();
@@ -71,6 +93,75 @@ describe('TeamsService', () => {
       tenantPrisma.team.findMany.mockResolvedValue([]);
 
       await expect(service.getCompliance()).resolves.toEqual([]);
+    });
+  });
+
+  describe('createTeam', () => {
+    it('crea el equipo con sus miembros y devuelve sus ids', async () => {
+      await expect(
+        service.createTeam(workspaceId, adminId, 'Ventas', memberIds),
+      ).resolves.toEqual({ id: teamId, name: 'Ventas', members: memberIds });
+      expect(tx.team.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { name: 'Ventas', workspaceId } }),
+      );
+      expect(tx.teamUser.createMany).toHaveBeenCalledWith({
+        data: memberIds.map((userId) => ({ teamId, userId, workspaceId })),
+      });
+    });
+
+    it('verifica que todos los miembros estén activos en el workspace', async () => {
+      await service.createTeam(workspaceId, adminId, 'Ventas', memberIds);
+      expect(tx.userWorkspace.count).toHaveBeenCalledWith({
+        where: { userId: { in: memberIds }, status: 'active' },
+      });
+    });
+
+    it('ignora los ids repetidos', async () => {
+      await expect(
+        service.createTeam(workspaceId, adminId, 'Ventas', [...memberIds, memberIds[0]]),
+      ).resolves.toMatchObject({ members: memberIds });
+      expect(tx.teamUser.createMany).toHaveBeenCalledWith({
+        data: memberIds.map((userId) => ({ teamId, userId, workspaceId })),
+      });
+    });
+
+    it('registra un evento de auditoría con el administrador como autor', async () => {
+      await service.createTeam(workspaceId, adminId, 'Ventas', memberIds);
+      expect(tx.auditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          workspaceId,
+          authorUserId: adminId,
+          entityType: 'team',
+          entityId: teamId,
+        }),
+      });
+    });
+
+    it('responde 400 si algún miembro no está activo en el workspace', async () => {
+      tx.userWorkspace.count.mockResolvedValue(1);
+
+      await expect(service.createTeam(workspaceId, adminId, 'Ventas', memberIds)).rejects.toThrow(
+        new BadRequestException('Todos los miembros deben ser miembros activos del workspace'),
+      );
+      expect(tx.team.create).not.toHaveBeenCalled();
+    });
+
+    it('responde 409 si ya existe un equipo con ese nombre en el workspace', async () => {
+      tx.team.create.mockRejectedValue(prismaError('P2002'));
+
+      await expect(service.createTeam(workspaceId, adminId, 'Ventas', memberIds)).rejects.toThrow(
+        new ConflictException('Ya existe un equipo con ese nombre en el workspace'),
+      );
+      expect(tx.auditEvent.create).not.toHaveBeenCalled();
+    });
+
+    it('propaga los demás errores sin traducirlos', async () => {
+      const error = prismaError('P2003');
+      tx.teamUser.createMany.mockRejectedValue(error);
+
+      await expect(service.createTeam(workspaceId, adminId, 'Ventas', memberIds)).rejects.toBe(
+        error,
+      );
     });
   });
 });

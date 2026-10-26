@@ -119,6 +119,8 @@ La contraseña y su hash nunca se devuelven.
 | `GET` | [`/api/workspace/context`](#get-apiworkspacecontext) | Token + workspace |
 | `POST` | [`/api/workspace/members`](#post-apiworkspacemembers) | Token + workspace + admin |
 | `POST` | [`/api/courses`](#post-apicourses) | Token + workspace + admin |
+| `GET` | [`/api/dashboard/summary`](#get-apidashboardsummary) | Token + workspace + admin |
+| `GET` | [`/api/dashboard/team-compliance`](#get-apidashboardteam-compliance) | Token + workspace + admin |
 
 ---
 
@@ -387,3 +389,71 @@ Crea un curso en el workspace del header. **Requiere token, `X-Workspace-Id` y s
 | `409` | `Ya existe un curso con ese título en el workspace` | Otro curso del workspace tiene el mismo título. |
 
 También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+---
+
+## Dashboard de administración
+
+Todas las rutas de esta sección **requieren token, `X-Workspace-Id` y ser `admin` activo del workspace**. Además de los [errores comunes de rutas de workspace](#errores-comunes), pueden responder:
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo pero no `admin`. |
+
+### Regla de cumplimiento
+
+`compliancePercentage` se calcula igual en el resumen y en cada equipo:
+
+- **Población:** asignaciones cuyo plazo (`dueAt`) ya pasó al momento de la consulta. Las asignaciones con plazo futuro o sin plazo no se consideran.
+- **Cumplidas:** las completadas con fecha de término menor o igual al plazo. Completar después del plazo no cuenta como cumplimiento.
+- **Resultado:** cumplidas sobre población, multiplicado por 100 y redondeado al entero más cercano.
+- **Sin población:** si no hay asignaciones con plazo vencido, el valor es `null` («Sin datos»).
+
+El porcentaje global **no** es el promedio de los equipos: cada valor se calcula sobre su propia población de asignaciones.
+
+### `GET /api/dashboard/summary`
+
+Resumen del workspace del header.
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "activeCourses": 12,
+  "draftCourses": 3,
+  "enrolledPeople": 148,
+  "compliancePercentage": 76
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `activeCourses` | number | Cursos con al menos una versión publicada. |
+| `draftCourses` | number | Cursos con al menos una versión en borrador. Un curso con una versión publicada y otra en borrador cuenta en ambas cifras. |
+| `enrolledPeople` | number | Personas distintas con al menos una asignación en el workspace. |
+| `compliancePercentage` | number \| null | Cumplimiento global de plazos, de 0 a 100. Ver [regla de cumplimiento](#regla-de-cumplimiento). |
+
+Todos los valores se leen en una misma transacción, así que son coherentes entre sí.
+
+### `GET /api/dashboard/team-compliance`
+
+Cumplimiento de plazos de cada equipo del workspace del header.
+
+**Respuesta `200 OK`**
+
+```json
+[
+  { "teamId": "2b3c4d5e-6f70-4a1b-8c2d-3e4f5a6b7c8d", "teamName": "Ventas", "compliancePercentage": 85 },
+  { "teamId": "8c7d6e5f-4a3b-4c2d-9e1f-0a9b8c7d6e5f", "teamName": "Administración", "compliancePercentage": null }
+]
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `teamId` | string (UUID) | Id del equipo. |
+| `teamName` | string | Nombre del equipo. |
+| `compliancePercentage` | number \| null | Cumplimiento de plazos del equipo, de 0 a 100. `null` si el equipo no tiene asignaciones con plazo vencido. Ver [regla de cumplimiento](#regla-de-cumplimiento). |
+
+- **Equipos incluidos:** aparecen todos los equipos del workspace, aunque no tengan asignaciones. Si no hay equipos, devuelve `[]`.
+- **Orden:** la lista no tiene un orden garantizado; el frontend la ordena.
+- **Cambios de equipo:** cada asignación cuenta para el equipo con que fue asignada, aunque la persona se haya cambiado de equipo después.
