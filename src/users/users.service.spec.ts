@@ -70,6 +70,22 @@ describe('UsersService', () => {
       );
     });
 
+    it('responde 409 genérico si el error no indica el índice violado', async () => {
+      prisma.user.create.mockRejectedValue(prismaError('P2002'));
+
+      await expect(service.create(dto)).rejects.toThrow(
+        new ConflictException('El usuario ya existe'),
+      );
+    });
+
+    it('responde 409 genérico si el índice violado no es de un campo conocido', async () => {
+      prisma.user.create.mockRejectedValue(prismaError('P2002', 'users_otro_idx'));
+
+      await expect(service.create(dto)).rejects.toThrow(
+        new ConflictException('El usuario ya existe'),
+      );
+    });
+
     it('propaga los errores que no reconoce', async () => {
       const error = new Error('conexión caída');
       prisma.user.create.mockRejectedValue(error);

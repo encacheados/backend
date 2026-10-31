@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -16,7 +16,7 @@ describe('WorkspacesService', () => {
     userWorkspace: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
     auditEvent: { create: jest.fn() },
   };
-  const prisma = { userWorkspace: { findMany: jest.fn() } };
+  const prisma = { userWorkspace: { findMany: jest.fn() }, workspace: { findUnique: jest.fn() } };
   const tenantPrisma = { $transaction: jest.fn() };
   const usersService = { findOrCreate: jest.fn() };
 
@@ -43,6 +43,36 @@ describe('WorkspacesService', () => {
       ],
     }).compile();
     service = moduleRef.get(WorkspacesService);
+  });
+
+  describe('getContext', () => {
+    it('devuelve el usuario actual y el nombre del workspace', async () => {
+      prisma.workspace.findUnique.mockResolvedValue({ name: 'Ventas' });
+
+      await expect(service.getContext(user, workspaceId)).resolves.toEqual({
+        user: { id: userId, name: 'Ana' },
+        workspace: { id: workspaceId, name: 'Ventas' },
+      });
+      expect(prisma.workspace.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: workspaceId } }),
+      );
+    });
+
+    it('no expone datos del usuario más allá de su id y nombre', async () => {
+      prisma.workspace.findUnique.mockResolvedValue({ name: 'Ventas' });
+
+      const context = await service.getContext(user, workspaceId);
+      expect(context.user).not.toHaveProperty('email');
+      expect(context.user).not.toHaveProperty('rut');
+    });
+
+    it('responde 404 si el workspace no existe', async () => {
+      prisma.workspace.findUnique.mockResolvedValue(null);
+
+      await expect(service.getContext(user, workspaceId)).rejects.toThrow(
+        new NotFoundException('No hay un workspace con el id otorgado'),
+      );
+    });
   });
 
   describe('listForUser', () => {

@@ -27,6 +27,7 @@ npm install        # instala dependencias y genera package-lock.json: súbanlo a
 cp .env.example .env
 npm run db:up      # levanta PostgreSQL en Docker
 npm run db:migrate # aplica las migraciones y genera el cliente de Prisma
+SEED_ADMIN_PASSWORD='demo12345' npm run db:seed   # crea las empresas demo y sus admins
 npm run start:dev  # http://localhost:8080/api/hello
 npm test
 ```
@@ -55,10 +56,10 @@ El tenant es el **workspace**. Un usuario puede ser miembro de varios, y cada re
 
 | Respuesta | Cuándo |
 |---|---|
-| `400` | Falta el header, no es un UUID o no coincide con el `:workspaceId` de la ruta |
+| `400` | Falta el header o no es un UUID |
 | `403` | El usuario no es miembro activo de ese workspace, o le falta el rol que pide la ruta |
 
-Las rutas que ya traen `:workspaceId` (por ejemplo `POST /api/workspaces/:workspaceId/members`) funcionan también sin el header. Si viene, tiene que coincidir con la ruta.
+Ninguna ruta lleva el id del workspace en la URL: el header es la única forma de indicarlo, también para las operaciones sobre el workspace mismo (`/api/workspace/members`, `/api/workspace/context`). Las rutas nuevas deben seguir esta convención y obtener el id con `@CurrentWorkspace()`.
 
 ### Para el backend
 
@@ -239,6 +240,7 @@ docker compose down -v # detiene el contenedor y BORRA el volumen pgdata
 | `npm run db:reset` | Borra la base local y reaplica todas las migraciones |
 | `npm run db:deploy` | `prisma migrate deploy`: solo aplica las migraciones pendientes. Es el comando de CI y producción |
 | `npm run db:studio` | Abre Prisma Studio |
+| `npm run db:seed` | Crea o actualiza organizaciones, workspaces y sus admins. Ver [Seed de plataforma](#seed-de-plataforma-workspaces-y-admins) |
 
 > `migrate dev` y `migrate reset` son **solo para desarrollo local**: pueden borrar datos. En staging y producción se usa únicamente `db:deploy`.
 
@@ -294,6 +296,9 @@ En producción, `DATABASE_URL` y los demás secretos utilizados por la aplicaci�
 | `REQUEST_LOGGING` | `true` registra cada solicitud (método, ruta, status, duración) | apagado |
 | `DIRECT_URL` | Conexión directa utilizada por Prisma CLI y las migraciones | sin valor; ver `.env.example` |
 | `HEALTH_TOKEN` | Token que exige `GET /api/health/db` en el header `X-Health-Token`. Sin valor, el endpoint responde siempre 401 | sin valor |
+| `SEED_ADMIN_PASSWORD` | Contraseña inicial de los admins que crea `db:seed` (8 a 72 caracteres) | sin valor; obligatoria para el seed |
+| `SEED_ALLOW_REMOTE` | `true` permite correr `db:seed` contra una base que no es local | apagado |
+| `SEED_DATA_FILE` | Archivo de datos del seed | `prisma/seed-data.json` |
 
 ## Probar la imagen Docker
 

@@ -5,11 +5,13 @@ import { WorkspacesService } from './workspaces.service';
 
 describe('WorkspacesController', () => {
   let controller: WorkspacesController;
-  const service = { addMember: jest.fn() };
+  const service = { addMember: jest.fn(), getContext: jest.fn() };
 
   const userId = '3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70';
+  const adminId = '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a';
   const workspaceId = '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
   const user = { id: userId, name: 'Ana', email: 'ana@mail.cl', rut: '12345678-5' };
+  const admin = { id: adminId, name: 'Admin', email: 'admin@trace.cl', rut: '11111111-1' };
 
   beforeEach(async () => {
     jest.resetAllMocks();
@@ -24,8 +26,6 @@ describe('WorkspacesController', () => {
   });
 
   it('agrega un miembro delegando en el servicio con el usuario que invita', async () => {
-    const adminId = '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a';
-    const admin = { id: adminId, name: 'Admin', email: 'admin@trace.cl', rut: '11111111-1' };
     const dto = {
       name: 'Ana',
       email: 'ana@mail.cl',
@@ -37,5 +37,16 @@ describe('WorkspacesController', () => {
 
     await expect(controller.addMember(workspaceId, admin, dto)).resolves.toEqual(user);
     expect(service.addMember).toHaveBeenCalledWith(workspaceId, adminId, dto);
+  });
+
+  it('entrega el contexto delegando en el servicio con el usuario actual', async () => {
+    const context = {
+      user: { id: userId, name: user.name },
+      workspace: { id: workspaceId, name: 'Ventas' },
+    };
+    service.getContext.mockResolvedValue(context);
+
+    await expect(controller.getContext(workspaceId, user)).resolves.toEqual(context);
+    expect(service.getContext).toHaveBeenCalledWith(user, workspaceId);
   });
 });

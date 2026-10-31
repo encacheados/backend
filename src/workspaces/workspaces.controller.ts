@@ -1,22 +1,31 @@
-import { Body, Controller, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
 import { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { CurrentWorkspace } from '../common/tenant/current-workspace.decorator';
 import { UserResponse } from '../users/users.service';
 import { AddMemberDto } from './dto/add-member.dto';
 import { WorkspaceAdminGuard } from './workspace-admin.guard';
-import { WorkspacesService } from './workspaces.service';
+import { WorkspaceContext, WorkspacesService } from './workspaces.service';
 
-@Controller('workspaces')
+@Controller('workspace')
 export class WorkspacesController {
   constructor(private readonly workspacesService: WorkspacesService) {}
 
-  @Post(':workspaceId/members')
+  @Post('members')
   @UseGuards(WorkspaceAdminGuard)
   addMember(
-    @Param('workspaceId') workspaceId: string,
+    @CurrentWorkspace() workspaceId: string,
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: AddMemberDto,
   ): Promise<UserResponse> {
     return this.workspacesService.addMember(workspaceId, user.id, dto);
+  }
+
+  @Get('context')
+  getContext(
+    @CurrentWorkspace() workspaceId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<WorkspaceContext> {
+    return this.workspacesService.getContext(user, workspaceId);
   }
 }
