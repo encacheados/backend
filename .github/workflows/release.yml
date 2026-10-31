@@ -1,6 +1,7 @@
 name: Release
 
-# Este workflow solo etiqueta cada merge a main que pasa el CI.
+# Cada merge a main que pasa el CI se despliega en Cloud Run y se etiqueta como vX.Y.Z.
+# La revisión nueva recibe tráfico solo si pasa el smoke test; si no, sigue sirviendo la anterior.
 on:
   push:
     branches: [main]
@@ -12,6 +13,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  REGION: southamerica-west1
+  SERVICE: backend
+
 jobs:
   ci:
     name: CI
@@ -21,12 +26,13 @@ jobs:
       contents: read
       pull-requests: write
 
-  release:
-    name: Release
+  version:
+    name: Versión
     needs: ci
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      suffix: ${{ steps.version.outputs.suffix }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -45,19 +51,125 @@ jobs:
             [[ "$LATEST" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]
             VERSION="v${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$((BASH_REMATCH[3] + 1))"
           fi
-          echo "Versión: $VERSION"
+          # Cloud Run no acepta puntos en el nombre de la revisión; el run evita choques al reintentar.
+          SUFFIX="${VERSION//./-}-r${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          echo "Versión: $VERSION (revisión $SERVICE-$SUFFIX)"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "suffix=$SUFFIX" >> "$GITHUB_OUTPUT"
 
+  deploy:
+    name: Deploy
+    needs: version
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ steps.traffic.outputs.url }}
+    outputs:
+      migrated: ${{ steps.migrate.outputs.migrated }}
+      restore_point: ${{ steps.migrate.outputs.restore_point }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      REVISION: backend-${{ needs.version.outputs.suffix }}
+      SUFFIX: ${{ needs.version.outputs.suffix }}
+      IMAGE: southamerica-west1-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/cloud-run-source-deploy/backend/backend
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Autenticar en GCP
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+      - name: Instalar gcloud
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Construir y subir la imagen
+        run: |
+          gcloud auth configure-docker "$REGION-docker.pkg.dev" --quiet
+          docker build -t "$IMAGE:$VERSION" .
+          docker push "$IMAGE:$VERSION"
+
+      # La hora se guarda antes de migrar: es el punto al que Rollback puede devolver la base.
+      - name: Aplicar migraciones
+        id: migrate
+        env:
+          DIRECT_URL: ${{ secrets.PROD_DIRECT_URL }}
+        run: |
+          RESTORE_POINT=$(date -u +%s)
+          echo "restore_point=$RESTORE_POINT" >> "$GITHUB_OUTPUT"
+          echo "migrated=true" >> "$GITHUB_OUTPUT"
+          echo "Punto de restauración: $(date -u -d "@$RESTORE_POINT" +%Y-%m-%dT%H:%M:%SZ)"
+          npm run db:deploy
+
+      - name: Desplegar sin tráfico
+        env:
+          RESTORE_POINT: ${{ steps.migrate.outputs.restore_point }}
+        run: |
+          gcloud run deploy "$SERVICE" \
+            --image "$IMAGE:$VERSION" \
+            --region "$REGION" \
+            --revision-suffix "$SUFFIX" \
+            --tag candidate \
+            --no-traffic \
+            --update-env-vars "APP_VERSION=$VERSION,RESTORE_POINT=$RESTORE_POINT" \
+            --quiet
+
+      - name: Smoke test de la revisión nueva
+        env:
+          HEALTH_TOKEN: ${{ secrets.HEALTH_TOKEN }}
+        run: |
+          CANDIDATE_URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --format=json \
+            | jq -r '.status.traffic[] | select(.tag == "candidate") | .url')
+          bash .github/scripts/smoke-test.sh "$CANDIDATE_URL" "$VERSION"
+
+      - name: Mover el tráfico a la revisión nueva
+        id: traffic
+        run: |
+          gcloud run services update-traffic "$SERVICE" --region "$REGION" \
+            --to-revisions "$REVISION=100" --quiet
+          URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "Producción sirve $VERSION ($REVISION) en $URL" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Resumen del fallo
+        if: ${{ failure() }}
+        env:
+          MIGRATED: ${{ steps.migrate.outputs.migrated }}
+        run: |
+          {
+            echo "## ❌ El deploy de $VERSION no recibió tráfico"
+            echo
+            echo "Producción sigue sirviendo la revisión anterior."
+            if [ "$MIGRATED" = "true" ]; then
+              echo "Las migraciones de este deploy pueden haberse aplicado. Si hay que deshacerlas, usen el workflow **Rollback** con la versión actual como target y \`restore_db\` activado."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: Release
+    needs: [version, deploy]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
       - name: Crear release
         env:
-          TAG: ${{ steps.version.outputs.version }}
+          TAG: ${{ needs.version.outputs.version }}
         run: |
           gh release create "$TAG" --target "$GITHUB_SHA" --generate-notes
           echo "Release creado: $TAG (commit $GITHUB_SHA)"
 
   notify-failure:
     name: Aviso de fallo en main
-    needs: [ci, release]
+    needs: [ci, version, deploy, release]
     if: ${{ failure() }}
     runs-on: ubuntu-latest
     permissions:
@@ -68,25 +180,35 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       RESULT_CI: ${{ needs.ci.result }}
+      RESULT_DEPLOY: ${{ needs.deploy.result }}
       RESULT_RELEASE: ${{ needs.release.result }}
+      MIGRATED: ${{ needs.deploy.outputs.migrated }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - name: Comentar en el PR o abrir un issue
         run: |
           SHORT_SHA="${GITHUB_SHA:0:7}"
           PR_NUMBER=$(gh api "repos/$GH_REPO/commits/$GITHUB_SHA/pulls" --jq '.[0].number // empty')
+          DB_NOTE=""
+          if [ "$MIGRATED" = "true" ]; then
+            DB_NOTE="Las migraciones de este cambio pueden haberse aplicado en producción. Si hay que deshacerlas, usen el workflow **Rollback** con la versión actual como target y \`restore_db\` activado (solo dentro de las 6 horas siguientes)."
+          fi
           cat > body.md <<EOF
           ## ⚠️ Falló el pipeline de \`main\`
 
           | Job | Resultado |
           |---|---|
           | CI | $RESULT_CI |
+          | Deploy | $RESULT_DEPLOY |
           | Release | $RESULT_RELEASE |
 
           Commit: \`$SHORT_SHA\` · [Ver run]($RUN_URL)
 
-          No se creó el release de esta versión. Revisen si el fallo viene de este cambio o de uno anterior antes de revertir.
-          Para revertir, usen el workflow **Revert PR** con el número del PR que causó el fallo.
+          No se creó el release de esta versión y producción sigue sirviendo la versión anterior.
+          $DB_NOTE
+
+          Revisen si el fallo viene de este cambio o de uno anterior antes de revertir.
+          Para revertir el código en \`main\`, usen el workflow **Revert PR** con el número del PR que causó el fallo.
           EOF
           if [ -n "$PR_NUMBER" ]; then
             gh pr comment "$PR_NUMBER" --body-file body.md
