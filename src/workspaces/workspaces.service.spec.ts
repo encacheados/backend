@@ -76,17 +76,92 @@ describe('WorkspacesService', () => {
   });
 
   describe('listForUser', () => {
-    it('devuelve los workspaces activos del usuario con su rol', async () => {
+    it('devuelve los workspaces activos del usuario con su rol, miembros y compañía', async () => {
+      const createdAt = new Date('2026-10-01T12:00:00Z');
       prisma.userWorkspace.findMany.mockResolvedValue([
-        { role: 'admin', workspace: { id: workspaceId, name: 'Ventas' } },
+        {
+          role: 'admin',
+          workspace: {
+            id: workspaceId,
+            name: 'Ventas',
+            createdAt,
+            organization: { name: 'Constructora Andes' },
+            _count: { members: 12 },
+          },
+        },
       ]);
 
       await expect(service.listForUser(userId)).resolves.toEqual([
-        { id: workspaceId, name: 'Ventas', role: 'admin' },
+        {
+          id: workspaceId,
+          name: 'Ventas',
+          role: 'admin',
+          members: 12,
+          companyName: 'Constructora Andes',
+          createdAt: '2026-10-01',
+        },
       ]);
       expect(prisma.userWorkspace.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { userId, status: 'active' } }),
       );
+    });
+
+    it('devuelve la fecha de creación como día en UTC', async () => {
+      prisma.userWorkspace.findMany.mockResolvedValue([
+        {
+          role: 'admin',
+          workspace: {
+            id: workspaceId,
+            name: 'Ventas',
+            createdAt: new Date('2026-10-01T23:30:00-03:00'),
+            organization: { name: 'Constructora Andes' },
+            _count: { members: 1 },
+          },
+        },
+      ]);
+
+      await expect(service.listForUser(userId)).resolves.toMatchObject([
+        { createdAt: '2026-10-02' },
+      ]);
+    });
+
+    it('cuenta solo los miembros activos de cada workspace', async () => {
+      prisma.userWorkspace.findMany.mockResolvedValue([]);
+
+      await service.listForUser(userId);
+      const { select } = prisma.userWorkspace.findMany.mock.calls[0][0];
+      expect(select.workspace.select._count).toEqual({
+        select: { members: { where: { status: 'active' } } },
+      });
+    });
+
+    it('ordena los workspaces por nombre', async () => {
+      prisma.userWorkspace.findMany.mockResolvedValue([]);
+
+      await service.listForUser(userId);
+      expect(prisma.userWorkspace.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ orderBy: { workspace: { name: 'asc' } } }),
+      );
+    });
+
+    it('no expone la estructura anidada de Prisma en la respuesta', async () => {
+      prisma.userWorkspace.findMany.mockResolvedValue([
+        {
+          role: 'collaborator',
+          workspace: {
+            id: workspaceId,
+            name: 'Ventas',
+            createdAt: new Date(),
+            organization: { name: 'Constructora Andes' },
+            _count: { members: 3 },
+          },
+        },
+      ]);
+
+      const [workspace] = await service.listForUser(userId);
+      expect(workspace).not.toHaveProperty('workspace');
+      expect(workspace).not.toHaveProperty('organization');
+      expect(workspace).not.toHaveProperty('_count');
     });
 
     it('devuelve una lista vacía si el usuario no tiene workspaces', async () => {

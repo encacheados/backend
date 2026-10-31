@@ -30,7 +30,16 @@ describe('MeController', () => {
   });
 
   it('lista los workspaces del usuario autenticado', async () => {
-    const workspaces = [{ id: 'ws-1', name: 'Ventas', role: 'admin' }];
+    const workspaces = [
+      {
+        id: 'ws-1',
+        name: 'Ventas',
+        role: 'admin',
+        members: 12,
+        companyName: 'Constructora Andes',
+        createdAt: '2026-10-01',
+      },
+    ];
     service.listForUser.mockResolvedValue(workspaces);
 
     await expect(controller.listWorkspaces(user)).resolves.toEqual(workspaces);

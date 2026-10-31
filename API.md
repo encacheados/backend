@@ -202,7 +202,7 @@ El token es un JWT con el id del usuario en `sub` y vence a los 30 minutos. No h
 
 ### `GET /api/me/workspaces`
 
-Lista los workspaces donde el usuario autenticado tiene una membresía activa, con su rol en cada uno. **Requiere token.** No pide `X-Workspace-Id`.
+Lista los workspaces donde el usuario autenticado tiene una membresía activa, con su rol, la cantidad de miembros y la compañía de cada uno. **Requiere token.** No pide `X-Workspace-Id`.
 
 **Respuesta `200 OK`**
 
@@ -211,12 +211,18 @@ Lista los workspaces donde el usuario autenticado tiene una membresía activa, c
   {
     "id": "0b6a1f9c-2d3e-4f5a-9b8c-7d6e5f4a3b2c",
     "name": "Andes - Obras",
-    "role": "admin"
+    "role": "admin",
+    "members": 12,
+    "companyName": "Constructora Andes Demo",
+    "createdAt": "2026-10-01"
   },
   {
     "id": "9e8d7c6b-5a4f-4e3d-8c2b-1a0f9e8d7c6b",
     "name": "Andes - Oficina central",
-    "role": "collaborator"
+    "role": "collaborator",
+    "members": 4,
+    "companyName": "Constructora Andes Demo",
+    "createdAt": "2026-10-03"
   }
 ]
 ```
@@ -226,6 +232,9 @@ Lista los workspaces donde el usuario autenticado tiene una membresía activa, c
 | `id` | string (UUID) | Id del workspace. Es el valor que va en `X-Workspace-Id`. |
 | `name` | string | Nombre del workspace. |
 | `role` | string | Rol del usuario en ese workspace: `admin`, `instructor` o `collaborator`. |
+| `members` | number | Cantidad de miembros activos del workspace, de cualquier rol. Incluye al usuario que consulta. |
+| `companyName` | string | Nombre de la organización a la que pertenece el workspace. |
+| `createdAt` | string | Día de creación del workspace, con formato `YYYY-MM-DD`. Se calcula en UTC, así que un workspace creado de noche en Chile puede figurar con el día siguiente. |
 
 La lista viene ordenada por nombre del workspace. Si el usuario no tiene membresías activas, devuelve `[]`.
 
