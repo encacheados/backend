@@ -229,6 +229,184 @@ describe('Multi-tenant (e2e)', () => {
     });
   });
 
+  describe('GET /api/workspaces/members', () => {
+    const listMembers = (query: object = {}) =>
+      request(app.getHttpServer())
+        .get(membersPath)
+        .query(query)
+        .set('Authorization', tokens.adminA)
+        .set('X-Workspace-Id', data.workspaceA);
+
+    it('filtra por rol y entrega los datos de cada miembro sin la contraseña', async () => {
+      const { body } = await listMembers({ role: 'admin' }).expect(200);
+
+      expect(body).toEqual({
+        members: [
+          {
+            id: data.adminA,
+            name: expect.any(String),
+            email: expect.any(String),
+            rut: expect.any(String),
+            role: 'admin',
+            status: 'active'
+          },
+        ],
+        total: 1,
+      });
+    });
+
+    it('no incluye miembros de otro workspace', async () => {
+      const { body } = await listMembers({ take: 100 }).expect(200);
+      const ids = body.members.map(({ id }: { id: string }) => id);
+
+      expect(ids).toEqual(expect.arrayContaining([data.adminA, data.collaboratorA]));
+      expect(ids).not.toContain(data.adminB);
+    });
+
+    describe('filtro por estado', () => {
+      const memberIds = ({ body }: { body: { members: { id: string }[] } }) =>
+        body.members.map(({ id }) => id);
+
+      const addInactiveMember = async () => {
+        const { account, id: userId } = await signup();
+        await addMember(account.rut, 'instructor').expect(201);
+        await prisma.userWorkspace.update({
+          where: { userId_workspaceId: { userId, workspaceId: data.workspaceA } },
+          data: { status: 'inactive', deactivatedAt: new Date() },
+        });
+        return userId;
+      };
+
+      it('con status=active excluye a los miembros inactivos', async () => {
+        const inactiveId = await addInactiveMember();
+
+        const response = await listMembers({ status: 'active', take: 100 }).expect(200);
+
+        expect(memberIds(response)).toContain(data.adminA);
+        expect(memberIds(response)).not.toContain(inactiveId);
+      });
+
+      it('con status=inactive entrega solo a los miembros inactivos', async () => {
+        const inactiveId = await addInactiveMember();
+
+        const response = await listMembers({ status: 'inactive', take: 100 }).expect(200);
+
+        expect(memberIds(response)).toContain(inactiveId);
+        expect(memberIds(response)).not.toContain(data.adminA);
+        expect(response.body.total).toBe(response.body.members.length);
+      });
+
+      it('combina el estado con el rol', async () => {
+        const inactiveId = await addInactiveMember();
+
+        const instructors = await listMembers({
+          status: 'inactive',
+          role: 'instructor',
+          take: 100,
+        }).expect(200);
+        const collaborators = await listMembers({
+          status: 'inactive',
+          role: 'collaborator',
+          take: 100,
+        }).expect(200);
+
+        expect(memberIds(instructors)).toContain(inactiveId);
+        expect(memberIds(collaborators)).not.toContain(inactiveId);
+      });
+
+      it('responde 200 con una lista vacía si ningún miembro tiene ese estado', async () => {
+        await request(app.getHttpServer())
+          .get(membersPath)
+          .query({ status: 'inactive' })
+          .set('Authorization', tokens.adminB)
+          .set('X-Workspace-Id', data.workspaceB)
+          .expect(200, { members: [], total: 0 });
+      });
+
+      it('no entrega miembros inactivos de otro workspace', async () => {
+        const inactiveId = await addInactiveMember();
+
+        const response = await request(app.getHttpServer())
+          .get(membersPath)
+          .query({ status: 'inactive', take: 100 })
+          .set('Authorization', tokens.adminB)
+          .set('X-Workspace-Id', data.workspaceB)
+          .expect(200);
+
+        expect(memberIds(response)).not.toContain(inactiveId);
+      });
+
+      it('sin status entrega miembros activos e inactivos', async () => {
+        const inactiveId = await addInactiveMember();
+
+        const response = await listMembers({ take: 100 }).expect(200);
+
+        expect(memberIds(response)).toEqual(expect.arrayContaining([data.adminA, inactiveId]));
+      });
+
+      it.each(['deleted', 'ACTIVE', '', 'active,inactive'])(
+        'responde 400 con status="%s"',
+        async (status) => {
+          const { body } = await listMembers({ status }).expect(400);
+
+          expect(body.message).toEqual([expect.stringContaining('status')]);
+        },
+      );
+
+      it('responde 400 si status se repite en la query', async () => {
+        await listMembers({ status: ['active', 'inactive'] }).expect(400);
+      });
+    });
+
+    it('pagina los resultados manteniendo el total', async () => {
+      const first = await listMembers({ take: 1 }).expect(200);
+      const second = await listMembers({ skip: 1, take: 1 }).expect(200);
+
+      expect(first.body.members).toHaveLength(1);
+      expect(second.body.members).toHaveLength(1);
+      expect(second.body.members[0].id).not.toBe(first.body.members[0].id);
+      expect(second.body.total).toBe(first.body.total);
+      expect(first.body.total).toBeGreaterThanOrEqual(2);
+    });
+
+    it.each([{ role: 'auditor' }, { take: 101 }, { skip: -1 }, { active: true }])(
+      'responde 400 con la query %j',
+      async (query) => {
+        await listMembers(query).expect(400);
+      },
+    );
+
+    it('responde 403 si el usuario es miembro pero no admin', async () => {
+      await request(app.getHttpServer())
+        .get(membersPath)
+        .set('Authorization', tokens.collaboratorA)
+        .set('X-Workspace-Id', data.workspaceA)
+        .expect(403);
+    });
+
+    it('responde 403 si el usuario no es miembro del workspace', async () => {
+      await request(app.getHttpServer())
+        .get(membersPath)
+        .set('Authorization', tokens.adminA)
+        .set('X-Workspace-Id', data.workspaceB)
+        .expect(403);
+    });
+
+    it('responde 400 sin X-Workspace-Id', async () => {
+      await request(app.getHttpServer())
+        .get(membersPath)
+        .set('Authorization', tokens.adminA)
+        .expect(400);
+    });
+
+    it('responde 401 sin token', async () => {
+      await request(app.getHttpServer())
+        .get(membersPath)
+        .set('X-Workspace-Id', data.workspaceA)
+        .expect(401);
+    });
+  });
+
   describe('POST /api/workspaces/members', () => {
     it('agrega el miembro y registra la auditoría en el workspace del admin', async () => {
       const { account, id: userId } = await signup();

@@ -4,7 +4,7 @@ import { Prisma, User } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError, violatedConstraint } from '../prisma/prisma-errors';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
-import { ListUsersQueryDto } from './dto/list-users-query.dto';
+import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 
 const SALT_ROUNDS = 12;
@@ -66,7 +66,7 @@ export class UsersService {
     });
   }
 
-  async findAll({ skip, take }: ListUsersQueryDto): Promise<UserList> {
+  async findAll({ skip, take }: PaginationQueryDto): Promise<UserList> {
     const [items, total] = await this.prisma.$transaction([
       this.prisma.user.findMany({
         skip,
