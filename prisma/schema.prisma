@@ -312,8 +312,6 @@ model CourseAssignment {
   moduleProgress ModuleProgress[]
   attempts       EvaluationAttempt[]
 
-  // Una sola asignación por usuario y versión de curso
-  @@unique([userId, courseVersionId])
   @@index([userId, workspaceId])
   @@index([teamId, workspaceId])
   @@index([assignedBy, workspaceId])
