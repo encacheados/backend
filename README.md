@@ -367,7 +367,7 @@ El ID de la regla aparece en el comentario del bot y en la salida de Semgrep.
 
 ## Deploy y rollback
 
-### Deploy (`release.yml`)
+### Deploy (`cd.yml`)
 
 Cada push a `main` que pasa el CI se despliega en Cloud Run (servicio `backend`, región `southamerica-west1`):
 

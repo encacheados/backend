@@ -144,7 +144,7 @@ jobs:
   pr-comment:
     name: Comentario en el PR
     needs: [semgrep, typecheck, test, build]
-    # Corre aunque algún job falle; desde release.yml (push a main) se omite
+    # Corre aunque algún job falle; desde cd.yml (push a main) se omite
     if: ${{ always() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     # El comentario es informativo: si el bot falla, el CI no falla

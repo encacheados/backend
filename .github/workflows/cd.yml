@@ -1,4 +1,4 @@
-name: Release
+name: CD
 
 # Cada merge a main que pasa el CI se despliega en Cloud Run y se etiqueta como vX.Y.Z.
 # La revisión nueva recibe tráfico solo si pasa el smoke test; si no, sigue sirviendo la anterior.
