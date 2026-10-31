@@ -7,7 +7,7 @@ import { AddMemberDto } from './dto/add-member.dto';
 import { WorkspaceAdminGuard } from './workspace-admin.guard';
 import { WorkspaceContext, WorkspacesService } from './workspaces.service';
 
-@Controller('workspace')
+@Controller('workspaces')
 export class WorkspacesController {
   constructor(private readonly workspacesService: WorkspacesService) {}
 

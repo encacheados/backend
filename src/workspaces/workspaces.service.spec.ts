@@ -18,14 +18,13 @@ describe('WorkspacesService', () => {
   };
   const prisma = { userWorkspace: { findMany: jest.fn() }, workspace: { findUnique: jest.fn() } };
   const tenantPrisma = { $transaction: jest.fn() };
-  const usersService = { findOrCreate: jest.fn() };
+  const usersService = { findByRut: jest.fn() };
 
   const userId = '3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70';
   const adminId = '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a';
   const workspaceId = '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
   const user = { id: userId, name: 'Ana', email: 'ana@mail.cl', rut: '12345678-5' };
-  const userData = { name: 'Ana', email: 'ana@mail.cl', rut: '12345678-5', password: 'secreto123' };
-  const dto = { ...userData, role: 'collaborator' as const };
+  const dto = { rut: '12345678-5', role: 'collaborator' as const };
   const membershipKey = { userId_workspaceId: { userId, workspaceId } };
 
   beforeEach(async () => {
@@ -33,7 +32,7 @@ describe('WorkspacesService', () => {
     tenantPrisma.$transaction.mockImplementation((callback: (client: typeof tx) => unknown) =>
       callback(tx),
     );
-    usersService.findOrCreate.mockResolvedValue(user);
+    usersService.findByRut.mockResolvedValue(user);
     const moduleRef = await Test.createTestingModule({
       providers: [
         WorkspacesService,
@@ -172,11 +171,21 @@ describe('WorkspacesService', () => {
   });
 
   describe('addMember', () => {
-    it('busca o crea al usuario dentro de la transacción sin pasarle el rol', async () => {
+    it('busca al usuario por rut dentro de la transacción', async () => {
       tx.userWorkspace.findUnique.mockResolvedValue(null);
 
       await expect(service.addMember(workspaceId, adminId, dto)).resolves.toEqual(user);
-      expect(usersService.findOrCreate).toHaveBeenCalledWith(userData, tx);
+      expect(usersService.findByRut).toHaveBeenCalledWith(dto.rut, tx);
+    });
+
+    it('responde 404 sin crear la membresía si no hay un usuario con ese rut', async () => {
+      usersService.findByRut.mockResolvedValue(null);
+
+      await expect(service.addMember(workspaceId, adminId, dto)).rejects.toThrow(
+        new NotFoundException('No existe un usuario con ese rut'),
+      );
+      expect(tx.userWorkspace.create).not.toHaveBeenCalled();
+      expect(tx.auditEvent.create).not.toHaveBeenCalled();
     });
 
     it('crea la membresía con el rol pedido si el usuario no era miembro', async () => {
@@ -231,9 +240,9 @@ describe('WorkspacesService', () => {
       );
     });
 
-    it('propaga los errores del usuario sin crear la membresía', async () => {
-      const error = new ConflictException('El rut no coincide');
-      usersService.findOrCreate.mockRejectedValue(error);
+    it('propaga los errores de la búsqueda sin crear la membresía', async () => {
+      const error = new Error('conexión caída');
+      usersService.findByRut.mockRejectedValue(error);
 
       await expect(service.addMember(workspaceId, adminId, dto)).rejects.toBe(error);
       expect(tx.userWorkspace.create).not.toHaveBeenCalled();

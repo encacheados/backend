@@ -26,13 +26,7 @@ describe('WorkspacesController', () => {
   });
 
   it('agrega un miembro delegando en el servicio con el usuario que invita', async () => {
-    const dto = {
-      name: 'Ana',
-      email: 'ana@mail.cl',
-      rut: '12345678-5',
-      password: 'secreto123',
-      role: 'instructor' as const,
-    };
+    const dto = { rut: '12345678-5', role: 'instructor' as const };
     service.addMember.mockResolvedValue(user);
 
     await expect(controller.addMember(workspaceId, admin, dto)).resolves.toEqual(user);

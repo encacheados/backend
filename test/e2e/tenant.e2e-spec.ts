@@ -20,8 +20,25 @@ describe('Multi-tenant (e2e)', () => {
   let data: TenantFixtures;
   const tokens: Record<string, string> = {};
 
-  const newMember = () => ({ ...randomUserData(), password: 'secreto123' });
-  const membersPath = '/api/workspace/members';
+  const newMember = () => ({ rut: randomUserData().rut });
+  const membersPath = '/api/workspaces/members';
+  const contextPath = '/api/workspaces/context';
+
+  const signup = async () => {
+    const account = randomUserData();
+    const { body } = await request(app.getHttpServer())
+      .post('/api/auth/signup')
+      .send({ ...account, password: 'secreto123' })
+      .expect(201);
+    return { account, id: body.id as string, token: `Bearer ${body.accessToken}` };
+  };
+
+  const addMember = (rut: string, role?: string) =>
+    request(app.getHttpServer())
+      .post(membersPath)
+      .set('Authorization', tokens.adminA)
+      .set('X-Workspace-Id', data.workspaceA)
+      .send({ rut, role });
   const coursesPath = '/api/courses';
 
   beforeAll(async () => {
@@ -189,10 +206,10 @@ describe('Multi-tenant (e2e)', () => {
     });
   });
 
-  describe('GET /api/workspace/context', () => {
+  describe('GET /api/workspaces/context', () => {
     it('entrega el usuario y el workspace del header', async () => {
       const response = await request(app.getHttpServer())
-        .get('/api/workspace/context')
+        .get(contextPath)
         .set('Authorization', tokens.collaboratorA)
         .set('X-Workspace-Id', data.workspaceA)
         .expect(200);
@@ -205,25 +222,20 @@ describe('Multi-tenant (e2e)', () => {
 
     it('responde 403 si el usuario no es miembro del workspace', async () => {
       await request(app.getHttpServer())
-        .get('/api/workspace/context')
+        .get(contextPath)
         .set('Authorization', tokens.collaboratorA)
         .set('X-Workspace-Id', data.workspaceB)
         .expect(403);
     });
   });
 
-  describe('POST /api/workspace/members', () => {
+  describe('POST /api/workspaces/members', () => {
     it('agrega el miembro y registra la auditoría en el workspace del admin', async () => {
-      const member = newMember();
+      const { account, id: userId } = await signup();
 
-      const response = await request(app.getHttpServer())
-        .post(membersPath)
-        .set('Authorization', tokens.adminA)
-        .set('X-Workspace-Id', data.workspaceA)
-        .send(member)
-        .expect(201);
+      const response = await addMember(account.rut).expect(201);
 
-      const userId = response.body.id;
+      expect(response.body).toEqual({ id: userId, ...account });
       await expect(
         prisma.userWorkspace.findUnique({
           where: { userId_workspaceId: { userId, workspaceId: data.workspaceA } },
@@ -232,6 +244,86 @@ describe('Multi-tenant (e2e)', () => {
       await expect(
         prisma.auditEvent.count({ where: { entityId: userId, workspaceId: data.workspaceA } }),
       ).resolves.toBe(1);
+    });
+
+    it('da acceso al workspace a la persona registrada con su rol', async () => {
+      const { account, token } = await signup();
+
+      await request(app.getHttpServer())
+        .get(contextPath)
+        .set('Authorization', token)
+        .set('X-Workspace-Id', data.workspaceA)
+        .expect(403);
+
+      await addMember(account.rut, 'instructor').expect(201);
+
+      const { body } = await request(app.getHttpServer())
+        .get('/api/me/workspaces')
+        .set('Authorization', token)
+        .expect(200);
+      expect(body).toMatchObject([{ id: data.workspaceA, role: 'instructor' }]);
+      await request(app.getHttpServer())
+        .get(contextPath)
+        .set('Authorization', token)
+        .set('X-Workspace-Id', data.workspaceA)
+        .expect(200);
+    });
+
+    it('acepta el rut con puntos', async () => {
+      const { account, id } = await signup();
+      const [body, verifier] = account.rut.split('-');
+      const dotted = `${body.slice(0, -6)}.${body.slice(-6, -3)}.${body.slice(-3)}-${verifier}`;
+
+      const response = await addMember(dotted).expect(201);
+
+      expect(response.body.id).toBe(id);
+    });
+
+    it('responde 409 si el usuario ya es miembro activo', async () => {
+      const { account } = await signup();
+
+      await addMember(account.rut).expect(201);
+      await addMember(account.rut).expect(409);
+    });
+
+    it('reactiva con el rol pedido a quien tenía la membresía inactiva', async () => {
+      const { account, id: userId } = await signup();
+      const where = { userId_workspaceId: { userId, workspaceId: data.workspaceA } };
+      await addMember(account.rut).expect(201);
+      await prisma.userWorkspace.update({
+        where,
+        data: { status: 'inactive', deactivatedAt: new Date() },
+      });
+
+      await addMember(account.rut, 'instructor').expect(201);
+
+      await expect(prisma.userWorkspace.findUnique({ where })).resolves.toMatchObject({
+        role: 'instructor',
+        status: 'active',
+        deactivatedAt: null,
+      });
+    });
+
+    it('responde 404 sin crear una cuenta si no hay un usuario con ese rut', async () => {
+      const { rut } = newMember();
+
+      await request(app.getHttpServer())
+        .post(membersPath)
+        .set('Authorization', tokens.adminA)
+        .set('X-Workspace-Id', data.workspaceA)
+        .send({ rut })
+        .expect(404);
+
+      await expect(prisma.user.count({ where: { rut } })).resolves.toBe(0);
+    });
+
+    it('responde 400 si se envían datos de creación de cuenta', async () => {
+      await request(app.getHttpServer())
+        .post(membersPath)
+        .set('Authorization', tokens.adminA)
+        .set('X-Workspace-Id', data.workspaceA)
+        .send({ ...randomUserData(), password: 'secreto123' })
+        .expect(400);
     });
 
     it('responde 403 si el usuario no es miembro del workspace', async () => {

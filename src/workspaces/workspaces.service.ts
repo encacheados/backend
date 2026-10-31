@@ -31,7 +31,6 @@ export interface WorkspaceContext {
   workspace: WorkspaceData;
 }
 
-//select: { role: true, workspace: { select: { id: true, name: true } } },
 const USER_WORKSPACE_LIST_SELECT = {
   role: true,
   workspace: {
@@ -95,10 +94,13 @@ export class WorkspacesService {
     invitedById: string,
     dto: AddMemberDto,
   ): Promise<UserResponse> {
-    const { role, ...userData } = dto;
+    const { rut, role } = dto;
     try {
       return await this.tenantPrisma.$transaction(async (tx) => {
-        const user = await this.usersService.findOrCreate(userData, tx);
+        const user = await this.usersService.findByRut(rut, tx);
+        if (!user) {
+          throw new NotFoundException('No existe un usuario con ese rut');
+        }
         await this.activateMembership(tx, user.id, workspaceId, role);
         await tx.auditEvent.create({
           data: {

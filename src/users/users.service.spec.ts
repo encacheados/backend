@@ -94,40 +94,28 @@ describe('UsersService', () => {
     });
   });
 
-  describe('findOrCreate', () => {
-    it('crea el usuario si el email no está registrado', async () => {
-      prisma.user.findUnique.mockResolvedValue(null);
-      prisma.user.create.mockResolvedValue(user);
-
-      await expect(service.findOrCreate(dto)).resolves.toEqual(user);
-      expect(prisma.user.create).toHaveBeenCalled();
-    });
-
-    it('devuelve el usuario existente sin crearlo ni cambiar su contraseña', async () => {
+  describe('findByRut', () => {
+    it('devuelve el usuario sin exponer el hash de la contraseña', async () => {
       prisma.user.findUnique.mockResolvedValue(user);
 
-      await expect(service.findOrCreate({ ...dto, name: 'Otro nombre' })).resolves.toEqual(user);
-      expect(prisma.user.create).not.toHaveBeenCalled();
-      expect(bcrypt.hash).not.toHaveBeenCalled();
+      await expect(service.findByRut(user.rut)).resolves.toEqual(user);
+      const { where, select } = prisma.user.findUnique.mock.calls[0][0];
+      expect(where).toEqual({ rut: user.rut });
+      expect(select).not.toHaveProperty('passHash');
     });
 
-    it('responde 409 si el email existe con otro rut', async () => {
-      prisma.user.findUnique.mockResolvedValue({ ...user, rut: '11111111-1' });
+    it('devuelve null si el rut no está registrado', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
 
-      await expect(service.findOrCreate(dto)).rejects.toThrow(
-        new ConflictException('El rut no coincide con el del usuario registrado con ese email'),
-      );
-      expect(prisma.user.create).not.toHaveBeenCalled();
+      await expect(service.findByRut(user.rut)).resolves.toBeNull();
     });
 
     it('usa el cliente de la transacción recibida', async () => {
-      const tx = { user: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn() } };
-      tx.user.create.mockResolvedValue(user);
+      const tx = { user: { findUnique: jest.fn().mockResolvedValue(user) } };
 
-      await service.findOrCreate(dto, tx as unknown as Prisma.TransactionClient);
-      expect(tx.user.create).toHaveBeenCalled();
+      await service.findByRut(user.rut, tx as unknown as Prisma.TransactionClient);
+      expect(tx.user.findUnique).toHaveBeenCalled();
       expect(prisma.user.findUnique).not.toHaveBeenCalled();
-      expect(prisma.user.create).not.toHaveBeenCalled();
     });
   });
 

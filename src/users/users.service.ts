@@ -52,16 +52,11 @@ export class UsersService {
     }
   }
 
-  async findOrCreate(
-    dto: CreateUserDto,
+  findByRut(
+    rut: string,
     db: Prisma.TransactionClient = this.prisma,
-  ): Promise<UserResponse> {
-    const existing = await db.user.findUnique({ where: { email: dto.email }, select: USER_SELECT });
-    if (!existing) return this.create(dto, db);
-    if (existing.rut !== dto.rut) {
-      throw new ConflictException('El rut no coincide con el del usuario registrado con ese email');
-    }
-    return existing;
+  ): Promise<UserResponse | null> {
+    return db.user.findUnique({ where: { rut }, select: USER_SELECT });
   }
 
   findCredentialsByEmail(email: string): Promise<UserCredentials | null> {
