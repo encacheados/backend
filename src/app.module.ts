@@ -8,6 +8,7 @@ import { TenantModule } from './common/tenant/tenant.module';
 import { CoursesModule } from './courses/courses.module';
 import { MeModule } from './me/me.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { ResourcesModule } from './resources/resources.module';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { DashboardModule } from './dashboard/dashboard.module';
     CoursesModule,
     MeModule,
     DashboardModule,
+    ResourcesModule,
   ],
 })
 export class AppModule {}
