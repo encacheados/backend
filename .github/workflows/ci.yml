@@ -196,15 +196,7 @@ jobs:
           persist-credentials: false
 
       - name: Iniciar SonarQube local
-        shell: bash
-        run: |
-          sudo sysctl -w vm.max_map_count=524288
-          sudo sysctl -w fs.file-max=131072
-          docker run --detach --name sonarqube-ci \
-            --publish 127.0.0.1:9000:9000 \
-            --ulimit nofile=131072:131072 \
-            --ulimit nproc=8192:8192 \
-            "$SONAR_IMAGE"
+        run: bash .github/scripts/sonar-server.sh start
 
       - name: Descargar cobertura
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -239,13 +231,7 @@ jobs:
 
       - name: Recopilar diagnóstico del servidor
         if: always()
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/sonar-reports"
-          if docker container inspect sonarqube-ci >/dev/null 2>&1; then
-            docker logs sonarqube-ci > "$RUNNER_TEMP/sonar-reports/server.log" 2>&1
-            docker inspect --format '{{json .State}}' sonarqube-ci > "$RUNNER_TEMP/sonar-reports/container-state.json"
-          fi
+        run: bash .github/scripts/sonar-server.sh diagnose
 
       - name: Publicar reportes
         if: always()
@@ -258,11 +244,7 @@ jobs:
 
       - name: Eliminar instancia temporal
         if: always()
-        shell: bash
-        run: |
-          if docker container inspect sonarqube-ci >/dev/null 2>&1; then
-            docker rm --force --volumes sonarqube-ci
-          fi
+        run: bash .github/scripts/sonar-server.sh cleanup
 
   # Bot de PR: publica (o actualiza) un comentario con el resultado de los checks
   pr-comment:
