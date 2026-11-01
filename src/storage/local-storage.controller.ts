@@ -1,9 +1,23 @@
-import { Controller, Get, NotFoundException, Param, Query, StreamableFile } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  NotFoundException,
+  Param,
+  PayloadTooLargeException,
+  Put,
+  Query,
+  Req,
+  StreamableFile,
+} from '@nestjs/common';
+import type { Request } from 'express';
 import { Public } from '../auth/public.decorator';
-import { LocalStorageService } from './local-storage.service';
-import { StorageService, attachmentDisposition } from './storage.service';
+import { LocalStorageService, UploadTooLargeError } from './local-storage.service';
+import { StorageService, assertValidKey, attachmentDisposition } from './storage.service';
 
 const DEFAULT_FILE_NAME = 'archivo';
+export const MAX_LOCAL_UPLOAD_BYTES = 512 * 1024 * 1024;
 
 @Public()
 @Controller('local-storage')
@@ -12,12 +26,10 @@ export class LocalStorageController {
 
   @Get(':key')
   async download(@Param('key') key: string, @Query('name') name?: string): Promise<StreamableFile> {
-    if (!(this.storage instanceof LocalStorageService)) {
-      throw new NotFoundException();
-    }
+    const storage = this.localStorage();
 
     try {
-      const stream = await this.storage.read(key);
+      const stream = await storage.read(key);
       return new StreamableFile(stream, {
         type: 'application/octet-stream',
         disposition: attachmentDisposition(name || DEFAULT_FILE_NAME),
@@ -25,5 +37,32 @@ export class LocalStorageController {
     } catch {
       throw new NotFoundException('Archivo no encontrado');
     }
+  }
+
+  @Put(':key')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async upload(@Param('key') key: string, @Req() request: Request): Promise<void> {
+    const storage = this.localStorage();
+    try {
+      assertValidKey(key);
+    } catch {
+      throw new NotFoundException();
+    }
+
+    try {
+      await storage.write(key, request, MAX_LOCAL_UPLOAD_BYTES);
+    } catch (error) {
+      if (error instanceof UploadTooLargeError) {
+        throw new PayloadTooLargeException(error.message);
+      }
+      throw error;
+    }
+  }
+
+  private localStorage(): LocalStorageService {
+    if (!(this.storage instanceof LocalStorageService)) {
+      throw new NotFoundException();
+    }
+    return this.storage;
   }
 }

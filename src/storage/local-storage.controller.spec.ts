@@ -1,11 +1,16 @@
-import { NotFoundException, StreamableFile } from '@nestjs/common';
+import { NotFoundException, PayloadTooLargeException, StreamableFile } from '@nestjs/common';
+import type { Request } from 'express';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Readable } from 'node:stream';
-import { LocalStorageController } from './local-storage.controller';
-import { LocalStorageService } from './local-storage.service';
+import { Readable } from 'node:stream';
+import { LocalStorageController, MAX_LOCAL_UPLOAD_BYTES } from './local-storage.controller';
+import { LocalStorageService, UploadTooLargeError } from './local-storage.service';
 import { StorageService } from './storage.service';
+
+function requestWith(body: string): Request {
+  return Readable.from([Buffer.from(body)]) as unknown as Request;
+}
 
 async function readAll(stream: Readable): Promise<string> {
   const chunks: Buffer[] = [];
@@ -64,5 +69,49 @@ describe('LocalStorageController', () => {
     await expect(new LocalStorageController(gcs).download(key)).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+
+  describe('upload', () => {
+    it('guarda el cuerpo de la petición con el límite local', async () => {
+      const write = jest.spyOn(storage, 'write');
+      const request = requestWith('contenido');
+
+      await controller.upload(key, request);
+
+      expect(write).toHaveBeenCalledWith(key, request, MAX_LOCAL_UPLOAD_BYTES);
+      await expect(readAll(await storage.read(key))).resolves.toBe('contenido');
+    });
+
+    it('responde 404 si la key es inválida, sin escribir', async () => {
+      const write = jest.spyOn(storage, 'write');
+
+      await expect(controller.upload('../.env', requestWith('x'))).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(write).not.toHaveBeenCalled();
+    });
+
+    it('responde 404 cuando el driver no es local', async () => {
+      const gcs = { write: jest.fn() } as unknown as StorageService;
+
+      await expect(
+        new LocalStorageController(gcs).upload(key, requestWith('x')),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('responde 413 si el archivo supera el límite', async () => {
+      jest.spyOn(storage, 'write').mockRejectedValue(new UploadTooLargeError(MAX_LOCAL_UPLOAD_BYTES));
+
+      await expect(controller.upload(key, requestWith('x'))).rejects.toBeInstanceOf(
+        PayloadTooLargeException,
+      );
+    });
+
+    it('propaga los demás errores al escribir', async () => {
+      const error = new Error('disco lleno');
+      jest.spyOn(storage, 'write').mockRejectedValue(error);
+
+      await expect(controller.upload(key, requestWith('x'))).rejects.toBe(error);
+    });
   });
 });
