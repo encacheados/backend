@@ -63,6 +63,7 @@ describe('ResourcesService', () => {
       callback(tx),
     );
     tenantPrisma.module.findFirst.mockResolvedValue(draftModule);
+    tenantPrisma.resource.findMany.mockResolvedValue([]);
     storage.getUploadUrl.mockResolvedValue(upload);
     storage.getDownloadUrl.mockImplementation(async (key: string) => ({
       url: `https://storage.test/${key}`,
@@ -147,6 +148,62 @@ describe('ResourcesService', () => {
       ).rejects.toBeInstanceOf(exception);
       expect(tenantPrisma.module.findFirst).not.toHaveBeenCalled();
       expect(tenantPrisma.resource.create).not.toHaveBeenCalled();
+    });
+
+    describe('limpieza de subidas vencidas', () => {
+      afterEach(() => {
+        jest.useRealTimers();
+      });
+
+      it('busca solo las pendientes del módulo creadas hace más de 15 minutos', async () => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-11-01T12:00:00Z'));
+
+        await service.requestUpload(workspaceId, userId, courseId, moduleId, dto);
+
+        expect(tenantPrisma.resource.findMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: {
+              moduleId,
+              status: 'pending',
+              createdAt: { lt: new Date('2026-11-01T11:45:00Z') },
+            },
+          }),
+        );
+      });
+
+      it('borra las filas y los objetos vencidos antes de crear la nueva subida', async () => {
+        tenantPrisma.resource.findMany.mockResolvedValue([pending, previous]);
+
+        await service.requestUpload(workspaceId, userId, courseId, moduleId, dto);
+
+        expect(tenantPrisma.resource.deleteMany).toHaveBeenCalledWith({
+          where: { id: { in: [pending.id, previous.id] } },
+        });
+        expect(storage.delete).toHaveBeenCalledWith(pending.storagePath);
+        expect(storage.delete).toHaveBeenCalledWith(previous.storagePath);
+        expect(tenantPrisma.resource.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+          tenantPrisma.resource.create.mock.invocationCallOrder[0],
+        );
+      });
+
+      it('no borra nada si no hay subidas vencidas', async () => {
+        await service.requestUpload(workspaceId, userId, courseId, moduleId, dto);
+
+        expect(tenantPrisma.resource.deleteMany).not.toHaveBeenCalled();
+        expect(storage.delete).not.toHaveBeenCalled();
+      });
+
+      it('no limpia si el módulo no se puede editar', async () => {
+        tenantPrisma.module.findFirst.mockResolvedValue({
+          id: moduleId,
+          courseVersion: { status: 'published' },
+        });
+
+        await expect(
+          service.requestUpload(workspaceId, userId, courseId, moduleId, dto),
+        ).rejects.toBeInstanceOf(ConflictException);
+        expect(tenantPrisma.resource.findMany).not.toHaveBeenCalled();
+      });
     });
   });
 

@@ -2,7 +2,12 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { randomUUID } from 'node:crypto';
 import { EntityType, Prisma, ResourceStatus, VersionStatus } from '../generated/prisma/client';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
-import { StorageService, UploadUrl } from '../storage/storage.service';
+import {
+  MS_PER_SECOND,
+  StorageService,
+  UPLOAD_URL_EXPIRATION,
+  UploadUrl,
+} from '../storage/storage.service';
 import { CreateResourceDto } from './dto/create-resource.dto';
 import { assertAllowedUpload, assertUploadMatches, normalizeFileName } from './upload-rules';
 
@@ -46,6 +51,7 @@ export class ResourcesService {
     if (module.courseVersion.status !== VersionStatus.draft) {
       throw new ConflictException('Solo se puede cambiar el material de versiones en borrador');
     }
+    await this.removeExpiredUploads(moduleId);
 
     const id = randomUUID();
     const storagePath = `workspaces/${workspaceId}/resources/${id}`;
@@ -155,6 +161,17 @@ export class ResourcesService {
       throw new NotFoundException(`No existe un módulo con id ${moduleId} en este curso`);
     }
     return module;
+  }
+
+  private async removeExpiredUploads(moduleId: string): Promise<void> {
+    const expiredBefore = new Date(Date.now() - UPLOAD_URL_EXPIRATION * MS_PER_SECOND);
+    const expired = await this.tenantPrisma.resource.findMany({
+      where: { moduleId, status: ResourceStatus.pending, createdAt: { lt: expiredBefore } },
+      select: FILE_SELECT,
+    });
+    if (expired.length > 0) {
+      await this.removeFiles(expired);
+    }
   }
 
   private async removeFiles(files: StoredFile[]): Promise<void> {

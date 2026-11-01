@@ -434,7 +434,7 @@ Para mostrar una barra de progreso, usen `XMLHttpRequest` con `upload.onprogress
 - **Reemplazo:** si el módulo ya tenía archivo, el anterior se borra al confirmar el nuevo. Hasta entonces el anterior sigue disponible.
 - **Header del `PUT`:** hay que enviar exactamente los `headers` que devuelve el paso 1. Si el `Content-Type` cambia, Cloud Storage responde `403`.
 - **Vencimiento:** la URL de subida dura **15 minutos**. Si vence, se pide otra con el paso 1.
-- **Subidas abandonadas:** si se pide la subida y nunca se confirma, el archivo no aparece en ningún lado.
+- **Subidas abandonadas:** si se pide la subida y nunca se confirma, el archivo no aparece en ningún lado. Se borra al pedir una nueva subida para el mismo módulo, una vez vencida su URL (15 minutos), o al confirmar otro archivo.
 
 **Tipos permitidos**
 
