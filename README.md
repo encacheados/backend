@@ -298,6 +298,46 @@ En producción, `DATABASE_URL` y los demás secretos utilizados por la aplicaci�
 | `SEED_ADMIN_PASSWORD` | Contraseña inicial de los admins que crea `db:seed` (8 a 72 caracteres) | sin valor; obligatoria para el seed |
 | `SEED_ALLOW_REMOTE` | `true` permite correr `db:seed` contra una base que no es local | apagado |
 | `SEED_DATA_FILE` | Archivo de datos del seed | `prisma/seed-data.json` |
+| `STORAGE_DRIVER` | Dónde se guardan los archivos: `gcs` (Cloud Storage) o `local` (disco). En producción tiene que ser `gcs` | `local` |
+| `GCS_BUCKET` | Bucket de Cloud Storage. Obligatoria con `STORAGE_DRIVER=gcs` | sin valor |
+| `LOCAL_STORAGE_DIR` | Carpeta de los archivos con `STORAGE_DRIVER=local` | `uploads` |
+| `PUBLIC_BASE_URL` | URL del backend que se usa para armar los links de subida y descarga con `STORAGE_DRIVER=local` | `http://localhost:8080` |
+
+## Almacenamiento de archivos
+
+Los archivos de los módulos se guardan en Cloud Storage. El navegador los sube y los descarga directo del bucket con URLs firmadas; el backend solo autoriza y confirma. El flujo para el frontend está en [`API.md`](API.md#archivo-de-un-módulo).
+
+**En local** no hace falta GCP: sin `STORAGE_DRIVER` se usa el disco (`uploads/`, ignorada por git) y el backend expone `/api/local-storage/:key` para subir y descargar. Ese endpoint responde `404` cuando el driver es `gcs`.
+
+**En producción** (Cloud Run):
+
+| Qué | Valor |
+|---|---|
+| Bucket | `encacheados-trace-resource`, en `us-central1` (capa gratuita), privado y con acceso uniforme |
+| Variables del servicio | `STORAGE_DRIVER=gcs` y `GCS_BUCKET=encacheados-trace-resource` |
+| Service account | La de ejecución de Cloud Run, con `Usuario de objetos de Storage` sobre el bucket y `Creador de tokens de cuenta de servicio` sobre sí misma (para firmar URLs sin archivo de clave) |
+| API | `IAM Service Account Credentials API` habilitada |
+
+Si falta `STORAGE_DRIVER=gcs` o `GCS_BUCKET`, el backend no arranca en producción (`NODE_ENV=production`).
+
+**CORS del bucket.** El navegador sube con `PUT` directo al bucket, así que el bucket tiene que aceptar los orígenes del frontend. La consola web no tiene pantalla para esto; se hace desde Cloud Shell:
+
+```bash
+cat > cors.json <<'EOF'
+[
+  {
+    "origin": ["http://localhost:5173", "https://<url-del-frontend>"],
+    "method": ["PUT", "GET"],
+    "responseHeader": ["Content-Type"],
+    "maxAgeSeconds": 3600
+  }
+]
+EOF
+gcloud storage buckets update gs://encacheados-trace-resource --cors-file=cors.json
+gcloud storage buckets describe gs://encacheados-trace-resource --format="default(cors_config)"
+```
+
+Usa los mismos orígenes que `CORS_ORIGIN`. Si cambia la URL del frontend, hay que repetirlo.
 
 ## Probar la imagen Docker
 
