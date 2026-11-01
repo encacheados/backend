@@ -10,6 +10,9 @@ export interface TenantFixtures {
   teamB: string;
   adminA: string;
   collaboratorA: string;
+  instructorA: string;
+  instructorARut: string;
+  instructorA2: string;
   adminB: string;
 }
 
@@ -31,7 +34,7 @@ async function createUser(prisma: PrismaService, workspaceId: string, role: User
       memberships: { create: { workspaceId, role } },
     },
   });
-  return user.id;
+  return { id: user.id, rut: user.rut };
 }
 
 // Dos workspaces de la misma organización, con un equipo y usuarios en cada uno.
@@ -54,14 +57,18 @@ export async function createTenantFixtures(prisma: PrismaService): Promise<Tenan
     }),
   );
 
+  const instructorA = await createUser(prisma, workspaceA, UserRole.instructor);
   return {
     workspaceA,
     workspaceB,
     teamA,
     teamB,
-    adminA: await createUser(prisma, workspaceA, UserRole.admin),
-    collaboratorA: await createUser(prisma, workspaceA, UserRole.collaborator),
-    adminB: await createUser(prisma, workspaceB, UserRole.admin),
+    adminA: (await createUser(prisma, workspaceA, UserRole.admin)).id,
+    collaboratorA: (await createUser(prisma, workspaceA, UserRole.collaborator)).id,
+    instructorA: instructorA.id,
+    instructorARut: instructorA.rut,
+    instructorA2: (await createUser(prisma, workspaceA, UserRole.instructor)).id,
+    adminB: (await createUser(prisma, workspaceB, UserRole.admin)).id,
   };
 }
 
@@ -79,8 +86,17 @@ export async function deleteTenantFixtures(
     select: { organizationId: true },
   });
 
+  const inCourses = { courseVersion: { course: inWorkspaces } };
+  const inAssignments = { assignment: inWorkspaces };
+
   await prisma.auditEvent.deleteMany({ where: inWorkspaces });
+  await prisma.evaluationAttempt.deleteMany({ where: inAssignments });
+  await prisma.moduleProgress.deleteMany({ where: inAssignments });
   await prisma.courseAssignment.deleteMany({ where: inWorkspaces });
+  await prisma.questionOption.deleteMany({ where: { question: inCourses } });
+  await prisma.question.deleteMany({ where: inCourses });
+  await prisma.resource.deleteMany({ where: { module: inCourses } });
+  await prisma.module.deleteMany({ where: inCourses });
   await prisma.courseVersion.deleteMany({ where: { course: inWorkspaces } });
   await prisma.course.deleteMany({ where: inWorkspaces });
   await prisma.teamUser.deleteMany({ where: inWorkspaces });
