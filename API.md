@@ -6,8 +6,9 @@ Rutas vigentes del backend de TRACE, con lo que reciben, lo que devuelven y los 
 
 - **URL base:** todas las rutas cuelgan del prefijo `/api`. En local la URL base es `http://localhost:8080/api`.
 - **Formato:** los cuerpos se envían y se reciben en JSON (`Content-Type: application/json`).
-- **Campos extra:** el body no admite campos que no estén documentados. Si llega uno, la API responde `400` (`"property <campo> should not exist"`).
+- **Campos extra:** el body y la query no admiten campos que no estén documentados. Si llega uno, la API responde `400` (`"property <campo> should not exist"`).
 - **CORS:** solo se aceptan los orígenes de la variable `CORS_ORIGIN` (por defecto `http://localhost:5173`).
+- **Fechas:** la API las responde en ISO 8601 y UTC (`2026-11-01T16:36:15.771Z`). Quien consume la API las convierte a la zona que quiera mostrar.
 
 ### Autenticación
 
@@ -17,7 +18,7 @@ Salvo las rutas marcadas como **pública**, todas exigen un token de acceso en e
 Authorization: Bearer <accessToken>
 ```
 
-El token se obtiene en `POST /api/auth/login` y dura **30 minutos**. Identifica al usuario, no al workspace.
+El token se obtiene en `POST /api/auth/login` o `POST /api/auth/signup` y dura **30 minutos**. Identifica al usuario, no al workspace.
 
 ### Workspace (multi-tenant)
 
@@ -114,17 +115,24 @@ La contraseña y su hash nunca se devuelven.
 | `GET` | [`/api/hello`](#get-apihello) | Pública |
 | `GET` | [`/api/health`](#get-apihealth) | Pública |
 | `POST` | [`/api/auth/login`](#post-apiauthlogin) | Pública |
+| `POST` | [`/api/auth/signup`](#post-apiauthsignup) | Pública |
 | `GET` | [`/api/me/workspaces`](#get-apimeworkspaces) | Token |
 | `GET` | [`/api/me/assignments`](#get-apimeassignments) | Token + workspace |
-| `GET` | [`/api/workspace/context`](#get-apiworkspacecontext) | Token + workspace |
-| `POST` | [`/api/workspace/members`](#post-apiworkspacemembers) | Token + workspace + admin |
+| `GET` | [`/api/me/courses`](#get-apimecourses) | Token + workspace + colaborador o instructor |
+| `GET` | [`/api/workspaces/context`](#get-apiworkspacescontext) | Token + workspace |
+| `GET` | [`/api/workspaces/members`](#get-apiworkspacesmembers) | Token + workspace + admin |
+| `POST` | [`/api/workspaces/members`](#post-apiworkspacesmembers) | Token + workspace + admin |
+| `GET` | [`/api/courses`](#get-apicourses) | Token + workspace + admin |
 | `POST` | [`/api/courses`](#post-apicourses) | Token + workspace + admin |
+| `POST` | [`/api/courses/:courseId/instructor`](#post-apicoursescourseidinstructor) | Token + workspace + admin |
 | `POST` | [`/api/courses/{courseId}/modules/{moduleId}/file`](#post-apicoursescourseidmodulesmoduleidfile) | Token + workspace + admin o instructor |
 | `POST` | [`/api/courses/{courseId}/modules/{moduleId}/file/confirm`](#post-apicoursescourseidmodulesmoduleidfileconfirm) | Token + workspace + admin o instructor |
 | `POST` | [`/api/teams`](#post-apiteams) | Token + workspace + admin |
 | `PATCH` | [`/api/teams/assign-members`](#patch-apiteamsassign-members) | Token + workspace + admin |
+| `POST` | [`/api/assignments`](#post-apiassignments) | Token + workspace + admin |
 | `GET` | [`/api/dashboard/summary`](#get-apidashboardsummary) | Token + workspace + admin |
 | `GET` | [`/api/dashboard/team-compliance`](#get-apidashboardteam-compliance) | Token + workspace + admin |
+| `GET` | [`/api/dashboard/deadlines`](#get-apidashboarddeadlines) | Token + workspace + admin |
 
 ---
 
@@ -197,6 +205,56 @@ El token es un JWT con el id del usuario en `sub` y vence a los 30 minutos. No h
 | `400` | `["email must be an email"]` | `email` falta o no es un email. |
 | `400` | `["password should not be empty", "password must be a string"]` | `password` falta, está vacío o no es string. |
 | `401` | `Credenciales inválidas` | No existe un usuario con ese email o la contraseña no coincide. Es el mismo mensaje en ambos casos. |
+
+### `POST /api/auth/signup`
+
+Crea una cuenta y entrega un token de acceso, sin necesidad de iniciar sesión después. **Pública.**
+
+La cuenta nace sin workspaces: `GET /api/me/workspaces` devuelve `[]` hasta que un administrador la agregue con [`POST /api/workspaces/members`](#post-apiworkspacesmembers). No se verifica el correo.
+
+**Body**
+
+| Campo | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `name` | string | Sí | No vacío. Se le quitan los espacios de los extremos. |
+| `email` | string | Sí | Email válido. Se normaliza a minúsculas. Único. |
+| `rut` | string | Sí | RUT válido (ver [Modelos compartidos](#modelos-compartidos)). Único. |
+| `password` | string | Sí | Entre 8 y 72 caracteres. |
+
+```json
+{
+  "name": "Pedro Fuentes",
+  "email": "pedro.fuentes@andes.example",
+  "rut": "18.567.890-K",
+  "password": "contraseña-segura"
+}
+```
+
+**Respuesta `201 Created`**
+
+Devuelve el usuario creado y su token, igual al de `POST /api/auth/login`:
+
+```json
+{
+  "id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+  "name": "Pedro Fuentes",
+  "email": "pedro.fuentes@andes.example",
+  "rut": "18567890-K",
+  "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+}
+```
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["name should not be empty", ...]` | `name` falta, está vacío o no es string. |
+| `400` | `["email must be an email"]` | `email` falta o no es un email. |
+| `400` | `["rut debe ser un RUT válido con formato 12345678-K"]` | `rut` falta, tiene un formato inválido o el dígito verificador no corresponde. |
+| `400` | `["password must be longer than or equal to 8 characters", ...]` | `password` falta, no es string o tiene menos de 8 caracteres. |
+| `400` | `["password must be shorter than or equal to 72 characters"]` | `password` tiene más de 72 caracteres. |
+| `409` | `Ya existe un usuario con ese email` | El email ya está registrado. |
+| `409` | `Ya existe un usuario con ese rut` | El RUT ya está registrado. |
 
 ---
 
@@ -276,13 +334,57 @@ Lista los cursos asignados al usuario autenticado en el workspace del header. **
 
 La lista viene ordenada por `dueAt` ascendente, con las asignaciones sin plazo al final. Si el usuario no tiene asignaciones, devuelve `[]`.
 
+Una persona tiene como máximo una asignación por versión de un curso. Si tiene asignaciones de distintas versiones, cada una aparece por separado, con su propio `assignmentId` y avance.
+
 **Errores:** solo los [comunes de rutas de workspace](#errores-comunes).
+
+### `GET /api/me/courses`
+
+Lista los cursos del usuario autenticado en el workspace del header, según su rol en ese workspace. **Requiere token, `X-Workspace-Id` y ser `collaborator` o `instructor` activo del workspace.**
+
+| Rol | Cursos que devuelve |
+|---|---|
+| `instructor` | Los cursos donde es el instructor, en cualquier estado. |
+| `collaborator` | Los cursos donde tiene al menos una asignación que no está en estado `expired`. |
+| `admin` | Ninguno: responde `403`. |
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "courses": [
+    {
+      "id": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+      "title": "Inducción de seguridad",
+      "status": "published"
+    }
+  ]
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `courses[].id` | string (UUID) | Id del curso. |
+| `courses[].title` | string | Título del curso. |
+| `courses[].status` | string | Estado del curso, no de la asignación: `published` si alguna versión está publicada; si no, `draft` si alguna está en borrador; si no, `retired`. |
+
+La lista viene ordenada por título, sin paginación, y cada curso aparece una sola vez aunque tenga varias asignaciones. Si no hay cursos, devuelve `{ "courses": [] }`.
+
+Una asignación con el plazo vencido sigue contando mientras su estado no sea `expired`. Para ver el avance o el plazo de cada asignación, usa [`GET /api/me/assignments`](#get-apimeassignments).
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `403` | `Solo colaboradores e instructores tienen cursos propios` | El usuario es `admin` del workspace. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 
 ---
 
 ## Workspace activo
 
-### `GET /api/workspace/context`
+### `GET /api/workspaces/context`
 
 Entrega el usuario autenticado y el workspace del header, para la cabecera de los homes. **Requiere token y `X-Workspace-Id`.**
 
@@ -297,17 +399,73 @@ Entrega el usuario autenticado y el workspace del header, para la cabecera de lo
 
 **Errores:** solo los [comunes de rutas de workspace](#errores-comunes).
 
-### `POST /api/workspace/members`
+### `GET /api/workspaces/members`
 
-Agrega a un usuario como miembro del workspace. **Requiere token y ser `admin` activo del workspace.**
+Lista los miembros del workspace del header, de forma paginada. **Requiere token, `X-Workspace-Id` y ser `admin` activo del workspace.**
 
-Según el email, puede pasar lo siguiente:
+**Sin filtros devuelve a todos los miembros, activos e inactivos.** Quien consulta acota la búsqueda con `role` y `status`.
+
+**Query**
+
+| Parámetro | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `role` | string | No | `admin`, `instructor` o `collaborator`. |
+| `status` | string | No | `active` o `inactive`: estado de la membresía en el workspace. |
+| `skip` | number | No | Entero mayor o igual a 0. Por defecto `0`. |
+| `take` | number | No | Entero entre 1 y 100. Por defecto `20`. |
+
+```
+GET /api/workspaces/members?role=instructor&status=active&skip=0&take=20
+```
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "members": [
+    {
+      "id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+      "name": "Pedro Fuentes",
+      "email": "pedro.fuentes@andes.example",
+      "rut": "18567890-K",
+      "role": "instructor",
+      "status": "active"
+    }
+  ],
+  "total": 1
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `members` | array | Página pedida. Cada elemento es un [usuario](#modelos-compartidos) con su `role` y `status` en el workspace. |
+| `total` | number | Cantidad de miembros que cumplen los filtros, sin considerar `skip` ni `take`. |
+
+La lista viene ordenada por nombre. Si ningún miembro cumple los filtros, devuelve `{ "members": [], "total": 0 }`.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["role must be one of the following values: instructor, admin, collaborator"]` | `role` no es un rol válido. |
+| `400` | `["status must be one of the following values: active, inactive"]` | `status` no es un estado válido. Distingue mayúsculas y no admite varios valores. |
+| `400` | `["skip must not be less than 0", ...]` | `skip` no es un entero mayor o igual a 0. |
+| `400` | `["take must not be greater than 100", ...]` | `take` no es un entero entre 1 y 100. |
+| `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo del workspace pero no es `admin`. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+### `POST /api/workspaces/members`
+
+Agrega a un usuario ya registrado como miembro del workspace, buscándolo por su RUT. **Requiere token y ser `admin` activo del workspace.** Esta ruta no crea cuentas: cada persona se registra antes con [`POST /api/auth/signup`](#post-apiauthsignup).
+
+Según el RUT, puede pasar lo siguiente:
 
 | Situación | Resultado |
 |---|---|
-| No existe un usuario con ese email | Se crea el usuario y su membresía. |
-| El usuario existe y no es miembro del workspace | Se crea la membresía. `name` y `password` se ignoran: se conserva el usuario tal como estaba. |
-| El usuario existe y su membresía está inactiva | Se reactiva con el `role` enviado. `name` y `password` se ignoran. |
+| No existe un usuario con ese RUT | `404`. |
+| El usuario existe y no es miembro del workspace | Se crea la membresía con el `role` enviado. |
+| El usuario existe y su membresía está inactiva | Se reactiva con el `role` enviado. |
 | El usuario existe y ya es miembro activo | `409`. |
 
 Cada alta queda registrada como evento de auditoría del workspace.
@@ -323,25 +481,19 @@ Cada alta queda registrada como evento de auditoría del workspace.
 
 | Campo | Tipo | Requerido | Reglas |
 |---|---|---|---|
-| `name` | string | Sí | No vacío. Se le quitan los espacios de los extremos. |
-| `email` | string | Sí | Email válido. Se normaliza a minúsculas. |
 | `rut` | string | Sí | RUT válido (ver [Modelos compartidos](#modelos-compartidos)). |
-| `password` | string | Sí | Entre 8 y 72 caracteres. |
 | `role` | string | No | `collaborator` o `instructor`. Por defecto `collaborator`. No se puede asignar `admin`. |
 
 ```json
 {
-  "name": "Pedro Fuentes",
-  "email": "pedro.fuentes@andes.example",
   "rut": "18.567.890-K",
-  "password": "contraseña-segura",
   "role": "instructor"
 }
 ```
 
 **Respuesta `201 Created`**
 
-Devuelve el usuario agregado (el que se creó o el que ya existía):
+Devuelve el usuario agregado:
 
 ```json
 {
@@ -356,16 +508,11 @@ Devuelve el usuario agregado (el que se creó o el que ya existía):
 
 | Código | `message` | Cuándo |
 |---|---|---|
-| `400` | `["name should not be empty", ...]` | `name` falta, está vacío o no es string. |
-| `400` | `["email must be an email"]` | `email` falta o no es un email. |
 | `400` | `["rut debe ser un RUT válido con formato 12345678-K"]` | `rut` falta, tiene un formato inválido o el dígito verificador no corresponde. |
-| `400` | `["password must be longer than or equal to 8 characters", ...]` | `password` falta, no es string o tiene menos de 8 caracteres. |
-| `400` | `["password must be shorter than or equal to 72 characters"]` | `password` tiene más de 72 caracteres. |
 | `400` | `["role must be one of the following values: collaborator, instructor"]` | `role` no es `collaborator` ni `instructor` (por ejemplo, `admin`). |
 | `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo del workspace pero no es `admin`. |
+| `404` | `No existe un usuario con ese rut` | Ninguna cuenta tiene ese RUT. |
 | `409` | `El usuario ya es miembro del workspace` | El usuario ya tiene una membresía activa en el workspace. |
-| `409` | `El rut no coincide con el del usuario registrado con ese email` | Ya existe un usuario con ese email y su RUT es otro. |
-| `409` | `Ya existe un usuario con ese rut` | El email es nuevo pero el RUT ya pertenece a otro usuario. |
 
 También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 
@@ -373,33 +520,172 @@ También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 
 ## Cursos
 
+### `GET /api/courses`
+
+Lista los cursos del workspace del header, de forma paginada. **Requiere token, `X-Workspace-Id` y ser `admin` activo del workspace.**
+
+**Sin filtros devuelve todos los cursos.** Quien consulta acota la búsqueda con `status` y `hasInstructor`, que se pueden combinar.
+
+**Query**
+
+| Parámetro | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `status` | string | No | `draft`, `published` o `retired`: estado del curso, calculado como se indica abajo. |
+| `hasInstructor` | boolean | No | `true` para cursos con instructor y `false` para cursos sin instructor. Solo acepta esos dos valores, en minúsculas. |
+| `skip` | number | No | Entero mayor o igual a 0. Por defecto `0`. |
+| `take` | number | No | Entero entre 1 y 100. Por defecto `20`. |
+
+```
+GET /api/courses?status=draft&hasInstructor=false&skip=0&take=20
+```
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "courses": [
+    {
+      "id": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+      "title": "Inducción de seguridad",
+      "status": "published",
+      "instructor": {
+        "id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+        "name": "Pedro Fuentes",
+        "status": "active"
+      }
+    },
+    {
+      "id": "7c6b5a49-3e2d-4f1a-9b8c-0d1e2f3a4b5c",
+      "title": "Protección de datos personales",
+      "status": "draft",
+      "instructor": null
+    }
+  ],
+  "total": 2
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `courses[].id` | string (UUID) | Id del curso. |
+| `courses[].title` | string | Título del curso. |
+| `courses[].status` | string | `published` si alguna versión está publicada; si no, `draft` si alguna está en borrador; si no, `retired`. |
+| `courses[].instructor` | object \| null | Instructor del curso, o `null` si no tiene. |
+| `courses[].instructor.status` | string | `active` o `inactive`: estado de su membresía en el workspace. Un instructor inactivo sigue apareciendo y cuenta para `hasInstructor=true`. |
+| `total` | number | Cantidad de cursos que cumplen los filtros, sin considerar `skip` ni `take`. |
+
+El filtro `status` usa el mismo cálculo que el campo de la respuesta: un curso con una versión publicada y otra en borrador aparece solo con `status=published`.
+
+La lista viene ordenada por título. Si ningún curso cumple los filtros, devuelve `{ "courses": [], "total": 0 }`.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["status must be one of the following values: draft, published, retired"]` | `status` no es un estado válido. Distingue mayúsculas y no admite varios valores. |
+| `400` | `["hasInstructor must be a boolean value"]` | `hasInstructor` no es `true` ni `false`. |
+| `400` | `["skip must not be less than 0", ...]` | `skip` no es un entero mayor o igual a 0. |
+| `400` | `["take must not be greater than 100", ...]` | `take` no es un entero entre 1 y 100. |
+| `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo pero no `admin`. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
 ### `POST /api/courses`
 
-Crea un curso en el workspace del header. **Requiere token, `X-Workspace-Id` y ser `admin` activo del workspace.** La creación queda registrada como evento de auditoría.
+Crea un curso en el workspace del header junto con su versión 1, vacía y en estado `draft`. **Requiere token, `X-Workspace-Id` y ser `admin` activo del workspace.** La creación del curso y la de la versión quedan registradas como dos eventos de auditoría.
 
 **Body**
 
 | Campo | Tipo | Requerido | Reglas |
 |---|---|---|---|
 | `title` | string | Sí | No vacío. Se le quitan los espacios de los extremos. Único dentro del workspace. |
+| `passingScore` | number | Sí | Puntaje de aprobación de la versión. Entre 0 y 100, con hasta 2 decimales. |
+| `maxAttempts` | number | No | Máximo de intentos de la evaluación. Entero mayor o igual a 1. Si se omite, no hay límite. |
 
 ```json
-{ "title": "Inducción de seguridad" }
+{
+  "title": "Inducción de seguridad",
+  "passingScore": 70,
+  "maxAttempts": 3
+}
 ```
 
 **Respuesta `201 Created`**
 
 ```json
-{ "title": "Inducción de seguridad" }
+{
+  "id": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+  "title": "Inducción de seguridad"
+}
 ```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `id` | string (UUID) | Id del curso. |
+| `title` | string | Título del curso. |
 
 **Errores**
 
 | Código | `message` | Cuándo |
 |---|---|---|
 | `400` | `["title should not be empty", ...]` | `title` falta, está vacío o no es string. |
+| `400` | `["passingScore must not be greater than 100", ...]` | `passingScore` falta, no es un número (por ejemplo, `"70"`), está fuera de 0 a 100 o tiene más de 2 decimales. |
+| `400` | `["maxAttempts must not be less than 1", ...]` | `maxAttempts` no es un entero mayor o igual a 1. |
 | `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo pero no `admin`. |
 | `409` | `Ya existe un curso con ese título en el workspace` | Otro curso del workspace tiene el mismo título. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+### `POST /api/courses/:courseId/instructor`
+
+Asigna el instructor de un curso que aún no tiene uno, buscándolo por su RUT. Un curso tiene como máximo un instructor y esta ruta no permite reemplazarlo. **Requiere token, `X-Workspace-Id` y ser `admin` activo del workspace.** La asignación queda registrada como evento de auditoría del curso.
+
+**Parámetros de ruta**
+
+| Parámetro | Tipo | Descripción |
+|---|---|---|
+| `courseId` | string (UUID) | Curso del workspace del header. |
+
+**Body**
+
+| Campo | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `instructorRut` | string | Sí | RUT de un `instructor` activo del workspace. **A diferencia de otras rutas, solo se acepta en formato canónico** (`18567890-K`, sin puntos, con guion y dígito verificador en mayúscula). |
+
+```json
+{
+  "instructorRut": "18567890-K"
+}
+```
+
+**Respuesta `201 Created`**
+
+```json
+{
+  "courseId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+  "instructor": {
+    "id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+    "name": "Pedro Fuentes"
+  }
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `courseId` | string (UUID) | Id del curso. |
+| `instructor.id` | string (UUID) | Id de usuario del instructor. |
+| `instructor.name` | string | Nombre del instructor. |
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Validation failed (uuid is expected)` | `courseId` no es un UUID. |
+| `400` | `["instructorRut debe ser un RUT válido con formato 12345678-K"]` | `instructorRut` falta, no está en formato canónico o el dígito verificador no corresponde. |
+| `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo pero no `admin`. |
+| `403` | `Solo se pueden agregar instructores del workspace a este cargo` | La persona del RUT no pertenece al workspace, no tiene rol `instructor` o su membresía está inactiva. |
+| `404` | `El curso o instructor seleccionado no existe` | El curso no existe, pertenece a otro workspace o ninguna cuenta tiene ese RUT. |
+| `409` | `Ya hay un instructor en este curso` | El curso ya tiene instructor, incluso si otra solicitud lo asignó al mismo tiempo. |
 
 También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 
@@ -555,6 +841,63 @@ Todas las rutas de esta sección **requieren token, `X-Workspace-Id` y ser `admi
 | `400` | `Todos los miembros deben ser colaboradores activos del workspace` | Algún id no corresponde a un colaborador activo del workspace. No se crea ni modifica nada. |
 | `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo pero no `admin`. |
 
+### `GET /api/teams`
+
+Lista los equipos del workspace del header con sus miembros actuales.
+
+**Sin filtros devuelve a los miembros activos e inactivos.** Quien consulta los acota con `status`.
+
+**Query**
+
+| Parámetro | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `status` | string | No | `active` o `inactive`: estado de la membresía en el workspace. |
+
+```
+GET /api/teams?status=active
+```
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "teams": [
+    {
+      "id": "2b3c4d5e-6f70-4a1b-8c2d-3e4f5a6b7c8d",
+      "name": "Ventas",
+      "members": [
+        {
+          "id": "3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70",
+          "name": "Ana Rojas",
+          "status": "active"
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `teams[].id` | string (UUID) | Id del equipo. |
+| `teams[].name` | string | Nombre del equipo. |
+| `teams[].members[].id` | string (UUID) | Id de usuario del miembro. |
+| `teams[].members[].name` | string | Nombre del miembro. |
+| `teams[].members[].status` | string | `active` o `inactive`: estado de la membresía en el workspace. |
+
+- **Filtro:** `status` acota los miembros, no los equipos. Un equipo sin miembros que coincidan aparece con `members: []`.
+- **Personas que salieron del equipo:** nunca aparecen, aunque no se use `status`.
+- **Orden:** equipos y miembros vienen ordenados por nombre, sin paginación.
+- **Sin equipos:** devuelve `{ "teams": [] }`.
+
+**Errores**
+
+Los de `membersIds` y `Todos los miembros...` de la sección no aplican a esta ruta.
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["status must be one of the following values: active, inactive"]` | `status` no es un estado válido. Distingue mayúsculas y no admite varios valores. |
+
 ### `POST /api/teams`
 
 Crea un equipo en el workspace del header, opcionalmente con sus miembros.
@@ -632,6 +975,84 @@ Agrega miembros a un equipo existente. Es idempotente: se puede enviar la lista 
 
 ---
 
+## Asignaciones
+
+### `POST /api/assignments`
+
+Asigna un curso a los miembros de un equipo, sobre la versión publicada del curso. **Requiere token, `X-Workspace-Id` y ser `admin` activo del workspace.**
+
+**A quiénes se asigna:** a los colaboradores (`collaborator`) activos que hoy están en el equipo. Instructores, administradores, miembros inactivos y personas que salieron del equipo no reciben la asignación ni cuentan en la respuesta.
+
+Una persona tiene como máximo una asignación por versión de un curso. Para cada colaborador del equipo pasa lo siguiente:
+
+| Situación | Resultado |
+|---|---|
+| No tiene asignaciones del curso | Se crea la asignación en estado `pending`. |
+| Ya tiene la versión publicada, en cualquier estado y por cualquier equipo | Se omite y su asignación no cambia. Cuenta en `skippedAssignmentsCount`. |
+| Tiene una versión anterior `pending` o `in_progress` | Esa asignación pasa a `expired` y conserva su avance. Se crea la nueva, con avance 0. |
+| Tiene una versión anterior `completed` o `expired` | Esa asignación no cambia. Se crea la nueva, con avance 0. |
+
+Una asignación vencida de la versión publicada no se puede reasignar, porque esa persona ya tiene la versión. Una asignación que pasa a `expired` por una versión nueva sigue contando como no cumplida en la [regla de cumplimiento](#regla-de-cumplimiento) cuando vence su plazo.
+
+Si se crea al menos una asignación, queda registrado un evento de auditoría del curso.
+
+**Body**
+
+| Campo | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `courseId` | string (UUID) | Sí | Curso del workspace del header, con una versión publicada. |
+| `teamId` | string (UUID) | Sí | Equipo del workspace del header, con al menos un colaborador activo. |
+| `dueAt` | string | No | Plazo en ISO 8601, con zona horaria (`Z` o un offset como `-03:00`) y fecha futura. Si se omite, la asignación no tiene plazo. |
+
+```json
+{
+  "courseId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+  "teamId": "2b3c4d5e-6f70-4a1b-8c2d-3e4f5a6b7c8d",
+  "dueAt": "2026-12-01T16:36:15.771Z"
+}
+```
+
+**Respuesta `201 Created`**
+
+```json
+{
+  "courseId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+  "teamId": "2b3c4d5e-6f70-4a1b-8c2d-3e4f5a6b7c8d",
+  "dueAt": "2026-12-01T16:36:15.771Z",
+  "createdAssignmentsCount": 2,
+  "skippedAssignmentsCount": 1
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `courseId` | string (UUID) | Id del curso. |
+| `teamId` | string (UUID) | Id del equipo. |
+| `dueAt` | string \| null | Plazo de las asignaciones creadas, en UTC. `null` si no tienen plazo. |
+| `createdAssignmentsCount` | number | Asignaciones creadas en esta solicitud. |
+| `skippedAssignmentsCount` | number | Colaboradores del equipo que ya tenían la versión publicada. |
+
+Si todos los colaboradores ya tienen la versión, responde igualmente `201`, con `createdAssignmentsCount: 0`.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["courseId must be a UUID"]` | `courseId` falta o no es un UUID. |
+| `400` | `["teamId must be a UUID"]` | `teamId` falta o no es un UUID. |
+| `400` | `["dueAt must be a valid ISO 8601 date string", ...]` | `dueAt` no es una fecha ISO 8601 válida. |
+| `400` | `["dueAt debe indicar su zona horaria"]` | `dueAt` no termina en `Z` ni en un offset. |
+| `400` | `El plazo debe ser una fecha futura` | `dueAt` no es posterior al momento de la solicitud. |
+| `400` | `El equipo no tiene colaboradores activos` | Ningún miembro actual del equipo es un colaborador activo. |
+| `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo pero no `admin`. |
+| `404` | `No existe un curso con id <courseId>` | El curso no existe o pertenece a otro workspace. |
+| `404` | `No existe un equipo con id <teamId>` | El equipo no existe o pertenece a otro workspace. |
+| `409` | `El curso no tiene una versión publicada` | El curso no tiene ninguna versión en estado `published`. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+---
+
 ## Dashboard de administración
 
 Todas las rutas de esta sección **requieren token, `X-Workspace-Id` y ser `admin` activo del workspace**. Además de los [errores comunes de rutas de workspace](#errores-comunes), pueden responder:
@@ -697,3 +1118,64 @@ Cumplimiento de plazos de cada equipo del workspace del header.
 - **Equipos incluidos:** aparecen todos los equipos del workspace, aunque no tengan asignaciones. Si no hay equipos, devuelve `[]`.
 - **Orden:** la lista no tiene un orden garantizado; el frontend la ordena.
 - **Cambios de equipo:** cada asignación cuenta para el equipo con que fue asignada, aunque la persona se haya cambiado de equipo después.
+
+### `GET /api/dashboard/deadlines`
+
+Lista los plazos de las asignaciones del workspace del header dentro de un rango de fechas. Cada evento agrupa las asignaciones que tienen el mismo curso, el mismo equipo y el mismo plazo exacto.
+
+**Query**
+
+| Parámetro | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `from` | string | Sí | Inicio del rango, **incluido**. ISO 8601 con zona horaria (`Z` o un offset como `-03:00`). |
+| `to` | string | Sí | Fin del rango, **excluido**. Mismo formato que `from` y debe ser posterior a él. |
+
+Un offset positivo debe enviarse codificado en la URL (`%2B02:00`), porque un `+` sin codificar se interpreta como un espacio.
+
+```
+GET /api/dashboard/deadlines?from=2026-11-01T03:00:00.000Z&to=2026-12-01T03:00:00.000Z
+```
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "events": [
+    {
+      "id": "NWU0ZDNjMmItMWEwZi00ZTlkLThjN2ItNmE1ZjRlM2QyYzFi",
+      "courseId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+      "courseName": "Inducción de seguridad",
+      "teamId": "2b3c4d5e-6f70-4a1b-8c2d-3e4f5a6b7c8d",
+      "teamName": "Ventas",
+      "dueAt": "2026-11-15T12:00:00.000Z",
+      "assignmentCount": 12
+    }
+  ]
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `events[].id` | string | Identificador del evento, estable mientras no cambien el curso, el equipo ni el plazo. Es opaco: sirve como clave, pero no se debe interpretar. |
+| `events[].courseId` | string (UUID) | Id del curso. |
+| `events[].courseName` | string | Título del curso. |
+| `events[].teamId` | string (UUID) | Id del equipo con que se hicieron las asignaciones. |
+| `events[].teamName` | string | Nombre del equipo. |
+| `events[].dueAt` | string | Plazo del evento, en UTC. |
+| `events[].assignmentCount` | number | Cantidad de asignaciones del evento. |
+
+- **Plazos distintos:** un mismo curso y equipo genera un evento por cada plazo distinto, comparado al milisegundo.
+- **Asignaciones consideradas:** las que están en `pending`, `in_progress` o `completed`, de cualquier versión del curso. Se excluyen las `expired` y las que no tienen plazo.
+- **Personas contadas:** `assignmentCount` no depende de la situación actual de cada persona, así que incluye a miembros inactivos y a quienes salieron del equipo.
+- **Orden:** por `dueAt` ascendente, luego por título del curso y luego por nombre del equipo. No hay paginación.
+- **Sin resultados:** devuelve `{ "events": [] }`.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["from must be a valid ISO 8601 date string", ...]` | `from` falta o no es una fecha ISO 8601 válida. Con `to` el mensaje es equivalente. |
+| `400` | `["from debe indicar su zona horaria"]` | `from` no termina en `Z` ni en un offset. Con `to` el mensaje es equivalente. |
+| `400` | `from debe ser anterior a to` | `from` es igual o posterior a `to`. |
+
+También aplican los errores indicados al inicio de esta sección.

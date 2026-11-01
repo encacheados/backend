@@ -1,11 +1,14 @@
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
-import { AuthService, LoginResponse } from './auth.service';
+import { AuthService, LoginResponse, SignupResponse } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { Public } from './public.decorator';
+import { CreateUserDto } from '../users/dto/create-user.dto';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService
+  ) {}
 
   @Public()
   @Post('login')
@@ -13,4 +16,11 @@ export class AuthController {
   login(@Body() dto: LoginDto): Promise<LoginResponse> {
     return this.authService.login(dto);
   }
+
+  @Public()
+  @Post('signup')
+  signup(@Body() dto: CreateUserDto): Promise<SignupResponse> {
+    return this.authService.signup(dto);
+  }
+
 }

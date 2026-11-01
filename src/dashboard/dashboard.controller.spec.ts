@@ -7,7 +7,7 @@ import { DashboardService } from './dashboard.service';
 
 describe('DashboardController', () => {
   let controller: DashboardController;
-  const service = { getSummary: jest.fn() };
+  const service = { getSummary: jest.fn(), getDeadlines: jest.fn() };
   const teamsService = { getCompliance: jest.fn() };
 
   beforeEach(async () => {
@@ -61,6 +61,15 @@ describe('DashboardController', () => {
     teamsService.getCompliance.mockRejectedValue(error);
 
     await expect(controller.getTeamCompliance()).rejects.toBe(error);
+  });
+
+  it('entrega los plazos delegando en el servicio con la query recibida', async () => {
+    const query = { from: '2026-11-01T00:00:00Z', to: '2026-12-01T00:00:00Z' };
+    const deadlines = { events: [] };
+    service.getDeadlines.mockResolvedValue(deadlines);
+
+    await expect(controller.getDeadlines(query)).resolves.toEqual(deadlines);
+    expect(service.getDeadlines).toHaveBeenCalledWith(query);
   });
 
   it('exige ser administrador en todas las rutas del controlador', () => {

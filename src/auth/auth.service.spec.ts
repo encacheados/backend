@@ -1,4 +1,4 @@
-import { UnauthorizedException } from '@nestjs/common';
+import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import * as bcrypt from 'bcrypt';
@@ -9,7 +9,7 @@ jest.mock('bcrypt');
 
 describe('AuthService', () => {
   let service: AuthService;
-  const usersService = { findCredentialsByEmail: jest.fn() };
+  const usersService = { findCredentialsByEmail: jest.fn(), create: jest.fn() };
   const jwtService = { signAsync: jest.fn() };
 
   const id = '3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70';
@@ -55,6 +55,46 @@ describe('AuthService', () => {
         new UnauthorizedException('Credenciales inválidas'),
       );
       expect(jwtService.signAsync).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('signup', () => {
+    const signupDto = {
+      name: 'Ana',
+      email: 'ana@mail.cl',
+      rut: '12345678-5',
+      password: 'secreto123',
+    };
+    const user = { id, name: 'Ana', email: 'ana@mail.cl', rut: '12345678-5' };
+
+    it('crea al usuario y devuelve sus datos con un access token', async () => {
+      usersService.create.mockResolvedValue(user);
+
+      await expect(service.signup(signupDto)).resolves.toEqual({ ...user, accessToken: 'token' });
+      expect(usersService.create).toHaveBeenCalledWith(signupDto);
+    });
+
+    it('firma el access token con el id del usuario creado como sub', async () => {
+      usersService.create.mockResolvedValue(user);
+
+      await service.signup(signupDto);
+      expect(jwtService.signAsync).toHaveBeenCalledWith({ sub: id });
+    });
+
+    it('no firma un token si el usuario ya existe', async () => {
+      const error = new ConflictException('Ya existe un usuario con ese email');
+      usersService.create.mockRejectedValue(error);
+
+      await expect(service.signup(signupDto)).rejects.toBe(error);
+      expect(jwtService.signAsync).not.toHaveBeenCalled();
+    });
+
+    it('propaga el error si no se puede firmar el token', async () => {
+      const error = new Error('firma inválida');
+      usersService.create.mockResolvedValue(user);
+      jwtService.signAsync.mockRejectedValue(error);
+
+      await expect(service.signup(signupDto)).rejects.toBe(error);
     });
   });
 });

@@ -17,15 +17,17 @@ describe('WorkspacesService', () => {
     auditEvent: { create: jest.fn() },
   };
   const prisma = { userWorkspace: { findMany: jest.fn() }, workspace: { findUnique: jest.fn() } };
-  const tenantPrisma = { $transaction: jest.fn() };
-  const usersService = { findOrCreate: jest.fn() };
+  const tenantPrisma = {
+    $transaction: jest.fn(),
+    userWorkspace: { findMany: jest.fn(), count: jest.fn() },
+  };
+  const usersService = { findByRut: jest.fn() };
 
   const userId = '3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70';
   const adminId = '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a';
   const workspaceId = '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
   const user = { id: userId, name: 'Ana', email: 'ana@mail.cl', rut: '12345678-5' };
-  const userData = { name: 'Ana', email: 'ana@mail.cl', rut: '12345678-5', password: 'secreto123' };
-  const dto = { ...userData, role: 'collaborator' as const };
+  const dto = { rut: '12345678-5', role: 'collaborator' as const };
   const membershipKey = { userId_workspaceId: { userId, workspaceId } };
 
   beforeEach(async () => {
@@ -33,7 +35,7 @@ describe('WorkspacesService', () => {
     tenantPrisma.$transaction.mockImplementation((callback: (client: typeof tx) => unknown) =>
       callback(tx),
     );
-    usersService.findOrCreate.mockResolvedValue(user);
+    usersService.findByRut.mockResolvedValue(user);
     const moduleRef = await Test.createTestingModule({
       providers: [
         WorkspacesService,
@@ -171,12 +173,157 @@ describe('WorkspacesService', () => {
     });
   });
 
+  describe('listMembers', () => {
+    const query = { skip: 0, take: 20 };
+
+    beforeEach(() => {
+      tenantPrisma.userWorkspace.findMany.mockReturnValue('findMany');
+      tenantPrisma.userWorkspace.count.mockReturnValue('count');
+      tenantPrisma.$transaction.mockResolvedValue([
+        [{ role: 'instructor', status: 'active', user }],
+        1,
+      ]);
+    });
+
+    it('devuelve cada miembro con su rol y estado junto al total', async () => {
+      await expect(service.listMembers(query)).resolves.toEqual({
+        members: [{ ...user, role: 'instructor', status: 'active' }],
+        total: 1,
+      });
+    });
+
+    it('distingue a los miembros activos e inactivos si no se filtra por estado', async () => {
+      const inactiveUser = { ...user, id: adminId, name: 'Berta' };
+      tenantPrisma.$transaction.mockResolvedValue([
+        [
+          { role: 'collaborator', status: 'active', user },
+          { role: 'instructor', status: 'inactive', user: inactiveUser },
+        ],
+        2,
+      ]);
+
+      await expect(service.listMembers(query)).resolves.toEqual({
+        members: [
+          { ...user, role: 'collaborator', status: 'active' },
+          { ...inactiveUser, role: 'instructor', status: 'inactive' },
+        ],
+        total: 2,
+      });
+    });
+
+    it('selecciona el estado de la membresía', async () => {
+      await service.listMembers(query);
+
+      const { select } = tenantPrisma.userWorkspace.findMany.mock.calls[0][0];
+      expect(select.status).toBe(true);
+    });
+
+    it('no expone la estructura anidada de Prisma en la respuesta', async () => {
+      const { members } = await service.listMembers(query);
+
+      expect(members[0]).not.toHaveProperty('user');
+    });
+
+    it('consulta la página y el total en una misma transacción', async () => {
+      await service.listMembers(query);
+
+      expect(tenantPrisma.$transaction).toHaveBeenCalledWith(['findMany', 'count']);
+    });
+
+    it('no filtra por estado ni por rol si no vienen en la query', async () => {
+      await service.listMembers(query);
+
+      const where = { status: undefined, role: undefined };
+      expect(tenantPrisma.userWorkspace.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where }),
+      );
+      expect(tenantPrisma.userWorkspace.count).toHaveBeenCalledWith({ where });
+    });
+
+    it('aplica el filtro de rol a la página y al total', async () => {
+      await service.listMembers({ ...query, role: 'instructor' });
+
+      const where = { status: undefined, role: 'instructor' };
+      expect(tenantPrisma.userWorkspace.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where }),
+      );
+      expect(tenantPrisma.userWorkspace.count).toHaveBeenCalledWith({ where });
+    });
+
+    it.each(['active', 'inactive'] as const)(
+      'aplica el estado %s a la página y al total',
+      async (status) => {
+        await service.listMembers({ ...query, status });
+
+        const where = { status, role: undefined };
+        expect(tenantPrisma.userWorkspace.findMany).toHaveBeenCalledWith(
+          expect.objectContaining({ where }),
+        );
+        expect(tenantPrisma.userWorkspace.count).toHaveBeenCalledWith({ where });
+      },
+    );
+
+    it('combina los filtros de estado y rol', async () => {
+      await service.listMembers({ ...query, status: 'inactive', role: 'instructor' });
+
+      const where = { status: 'inactive', role: 'instructor' };
+      expect(tenantPrisma.userWorkspace.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where }),
+      );
+      expect(tenantPrisma.userWorkspace.count).toHaveBeenCalledWith({ where });
+    });
+
+    it('devuelve una lista vacía con total 0 si ningún miembro tiene ese estado', async () => {
+      tenantPrisma.$transaction.mockResolvedValue([[], 0]);
+
+      await expect(service.listMembers({ ...query, status: 'inactive' })).resolves.toEqual({
+        members: [],
+        total: 0,
+      });
+    });
+
+    it('pagina con skip y take en un orden estable por nombre e id', async () => {
+      await service.listMembers({ skip: 40, take: 10 });
+
+      expect(tenantPrisma.userWorkspace.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          skip: 40,
+          take: 10,
+          orderBy: [{ user: { name: 'asc' } }, { userId: 'asc' }],
+        }),
+      );
+    });
+
+    it('no selecciona el hash de la contraseña', async () => {
+      await service.listMembers(query);
+
+      const { select } = tenantPrisma.userWorkspace.findMany.mock.calls[0][0];
+      expect(select.user.select).not.toHaveProperty('passHash');
+    });
+
+    it('devuelve una lista vacía con total 0 si no hay miembros', async () => {
+      tenantPrisma.$transaction.mockResolvedValue([[], 0]);
+
+      await expect(service.listMembers(query)).resolves.toEqual({ members: [], total: 0 });
+    });
+  });
+
   describe('addMember', () => {
-    it('busca o crea al usuario dentro de la transacción sin pasarle el rol', async () => {
+    it('busca al usuario por rut dentro de la transacción', async () => {
       tx.userWorkspace.findUnique.mockResolvedValue(null);
 
       await expect(service.addMember(workspaceId, adminId, dto)).resolves.toEqual(user);
-      expect(usersService.findOrCreate).toHaveBeenCalledWith(userData, tx);
+      expect(usersService.findByRut).toHaveBeenCalledWith(dto.rut, tx);
+    });
+
+    it('responde 404 sin crear la membresía si no hay un usuario con ese rut', async () => {
+      usersService.findByRut.mockResolvedValue(null);
+
+      await expect(service.addMember(workspaceId, adminId, dto)).rejects.toThrow(
+        new NotFoundException('No existe un usuario con ese rut'),
+      );
+      expect(tx.userWorkspace.create).not.toHaveBeenCalled();
+      expect(tx.auditEvent.create).not.toHaveBeenCalled();
     });
 
     it('crea la membresía con el rol pedido si el usuario no era miembro', async () => {
@@ -231,9 +378,9 @@ describe('WorkspacesService', () => {
       );
     });
 
-    it('propaga los errores del usuario sin crear la membresía', async () => {
-      const error = new ConflictException('El rut no coincide');
-      usersService.findOrCreate.mockRejectedValue(error);
+    it('propaga los errores de la búsqueda sin crear la membresía', async () => {
+      const error = new Error('conexión caída');
+      usersService.findByRut.mockRejectedValue(error);
 
       await expect(service.addMember(workspaceId, adminId, dto)).rejects.toBe(error);
       expect(tx.userWorkspace.create).not.toHaveBeenCalled();

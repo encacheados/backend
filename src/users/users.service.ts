@@ -4,7 +4,7 @@ import { Prisma, User } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError, violatedConstraint } from '../prisma/prisma-errors';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
-import { ListUsersQueryDto } from './dto/list-users-query.dto';
+import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 
 const SALT_ROUNDS = 12;
@@ -52,16 +52,11 @@ export class UsersService {
     }
   }
 
-  async findOrCreate(
-    dto: CreateUserDto,
+  findByRut(
+    rut: string,
     db: Prisma.TransactionClient = this.prisma,
-  ): Promise<UserResponse> {
-    const existing = await db.user.findUnique({ where: { email: dto.email }, select: USER_SELECT });
-    if (!existing) return this.create(dto, db);
-    if (existing.rut !== dto.rut) {
-      throw new ConflictException('El rut no coincide con el del usuario registrado con ese email');
-    }
-    return existing;
+  ): Promise<UserResponse | null> {
+    return db.user.findUnique({ where: { rut }, select: USER_SELECT });
   }
 
   findCredentialsByEmail(email: string): Promise<UserCredentials | null> {
@@ -71,7 +66,7 @@ export class UsersService {
     });
   }
 
-  async findAll({ skip, take }: ListUsersQueryDto): Promise<UserList> {
+  async findAll({ skip, take }: PaginationQueryDto): Promise<UserList> {
     const [items, total] = await this.prisma.$transaction([
       this.prisma.user.findMany({
         skip,

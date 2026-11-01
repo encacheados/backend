@@ -5,7 +5,7 @@ import { WorkspacesService } from './workspaces.service';
 
 describe('WorkspacesController', () => {
   let controller: WorkspacesController;
-  const service = { addMember: jest.fn(), getContext: jest.fn() };
+  const service = { addMember: jest.fn(), listMembers: jest.fn(), getContext: jest.fn() };
 
   const userId = '3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70';
   const adminId = '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a';
@@ -26,17 +26,26 @@ describe('WorkspacesController', () => {
   });
 
   it('agrega un miembro delegando en el servicio con el usuario que invita', async () => {
-    const dto = {
-      name: 'Ana',
-      email: 'ana@mail.cl',
-      rut: '12345678-5',
-      password: 'secreto123',
-      role: 'instructor' as const,
-    };
+    const dto = { rut: '12345678-5', role: 'instructor' as const };
     service.addMember.mockResolvedValue(user);
 
     await expect(controller.addMember(workspaceId, admin, dto)).resolves.toEqual(user);
     expect(service.addMember).toHaveBeenCalledWith(workspaceId, adminId, dto);
+  });
+
+  it('lista los miembros delegando en el servicio con la query recibida', async () => {
+    const query = { role: 'instructor' as const, status: 'inactive' as const, skip: 0, take: 20 };
+    const list = { members: [{ ...user, role: 'instructor', status: 'inactive' }], total: 1 };
+    service.listMembers.mockResolvedValue(list);
+
+    await expect(controller.listMembers(query)).resolves.toEqual(list);
+    expect(service.listMembers).toHaveBeenCalledWith(query);
+  });
+
+  it('exige ser administrador para listar los miembros', () => {
+    const guards = Reflect.getMetadata('__guards__', WorkspacesController.prototype.listMembers);
+
+    expect(guards).toEqual([WorkspaceAdminGuard]);
   });
 
   it('entrega el contexto delegando en el servicio con el usuario actual', async () => {

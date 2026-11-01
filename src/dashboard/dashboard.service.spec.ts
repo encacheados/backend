@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { TENANT_PRISMA } from '../prisma/tenant-prisma';
 import { DashboardService } from './dashboard.service';
@@ -88,6 +89,98 @@ describe('DashboardService', () => {
 
     it('devuelve null si no hay asignaciones con plazo vencido', async () => {
       await expect(service.getSummary()).resolves.toMatchObject({ compliancePercentage: null });
+    });
+  });
+
+  describe('getDeadlines', () => {
+    const query = { from: '2026-11-01T00:00:00.000Z', to: '2026-12-01T00:00:00.000Z' };
+    const induction = { id: 'course-1', title: 'Inducción' };
+    const sales = { id: 'team-1', name: 'Ventas' };
+    const assignment = (date: Date = dueAt, course = induction, team = sales) => ({
+      dueAt: date,
+      team,
+      courseVersion: { course },
+    });
+
+    it('filtra por el rango con inicio incluido y fin excluido, sin las expiradas', async () => {
+      tenantPrisma.courseAssignment.findMany.mockResolvedValue([]);
+
+      await expect(service.getDeadlines(query)).resolves.toEqual({ events: [] });
+      expect(tenantPrisma.courseAssignment.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            dueAt: { gte: new Date(query.from), lt: new Date(query.to) },
+            status: { not: 'expired' },
+          },
+        }),
+      );
+    });
+
+    it('agrupa las asignaciones del mismo curso, equipo y plazo', async () => {
+      tenantPrisma.courseAssignment.findMany.mockResolvedValue([assignment(), assignment()]);
+
+      await expect(service.getDeadlines(query)).resolves.toEqual({
+        events: [
+          {
+            id: Buffer.from(`course-1:team-1:${dueAt.toISOString()}`).toString('base64url'),
+            courseId: 'course-1',
+            courseName: 'Inducción',
+            teamId: 'team-1',
+            teamName: 'Ventas',
+            dueAt,
+            assignmentCount: 2,
+          },
+        ],
+      });
+    });
+
+    it('separa los grupos por curso, por equipo y por plazo', async () => {
+      const laterDue = new Date('2026-11-25T23:59:00Z');
+      tenantPrisma.courseAssignment.findMany.mockResolvedValue([
+        assignment(),
+        assignment(dueAt, { id: 'course-2', title: 'Datos' }),
+        assignment(dueAt, induction, { id: 'team-2', name: 'Soporte' }),
+        assignment(laterDue),
+      ]);
+
+      const { events } = await service.getDeadlines(query);
+
+      expect(events).toHaveLength(4);
+      expect(new Set(events.map(({ id }) => id)).size).toBe(4);
+      expect(events.every(({ assignmentCount }) => assignmentCount === 1)).toBe(true);
+    });
+
+    it('mantiene el orden de la consulta', async () => {
+      tenantPrisma.courseAssignment.findMany.mockResolvedValue([
+        assignment(new Date('2026-11-02T00:00:00Z')),
+        assignment(new Date('2026-11-03T00:00:00Z')),
+      ]);
+
+      const { events } = await service.getDeadlines(query);
+
+      expect(events.map((event) => event.dueAt.toISOString())).toEqual([
+        '2026-11-02T00:00:00.000Z',
+        '2026-11-03T00:00:00.000Z',
+      ]);
+      expect(tenantPrisma.courseAssignment.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orderBy: [
+            { dueAt: 'asc' },
+            { courseVersion: { course: { title: 'asc' } } },
+            { team: { name: 'asc' } },
+          ],
+        }),
+      );
+    });
+
+    it.each([
+      ['posterior', '2026-12-02T00:00:00.000Z'],
+      ['igual', query.to],
+    ])('rechaza un from %s a to sin consultar', async (_case, from) => {
+      await expect(service.getDeadlines({ ...query, from })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(tenantPrisma.courseAssignment.findMany).not.toHaveBeenCalled();
     });
   });
 });

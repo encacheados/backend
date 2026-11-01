@@ -1,10 +1,10 @@
 import 'reflect-metadata';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { ListUsersQueryDto } from './list-users-query.dto';
+import { PaginationQueryDto } from './pagination-query.dto';
 
-describe('ListUsersQueryDto', () => {
-  const toDto = (plain: object) => plainToInstance(ListUsersQueryDto, plain);
+describe('PaginationQueryDto', () => {
+  const toDto = (plain: object) => plainToInstance(PaginationQueryDto, plain);
 
   it('usa skip 0 y take 20 si no vienen en la query', () => {
     expect(toDto({})).toMatchObject({ skip: 0, take: 20 });

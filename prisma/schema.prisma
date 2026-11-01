@@ -122,6 +122,7 @@ model UserWorkspace {
   auditEvents     AuditEvent[]
   assignments     CourseAssignment[] @relation("AssignmentAssignee")
   assignmentsMade CourseAssignment[] @relation("AssignmentAssigner")
+  coursesTaught Course[] @relation("CourseInstructor")
 
   @@id([userId, workspaceId])
   @@index([workspaceId])
@@ -193,14 +194,17 @@ model Course {
   id          String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   title       String
   workspaceId String @map("workspace_id") @db.Uuid
+  instructorId String? @map("instructor_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, map: "fk_courses_workspace")
+  instructor UserWorkspace? @relation("CourseInstructor", fields: [instructorId, workspaceId], references: [userId, workspaceId], onDelete: Restrict, map: "fk_courses_instructor")
 
   versions CourseVersion[]
 
   @@unique([title, workspaceId])
   @@index([workspaceId])
+  @@index([instructorId, workspaceId])
   @@map("courses")
 }
 
@@ -225,6 +229,8 @@ model CourseVersion {
   assignments CourseAssignment[]
 
   @@unique([courseId, versionNumber])
+  @@unique([courseId], where: { status: "published" }, map: "course_versions_one_published_uq")
+  @@unique([courseId], where: { status: "draft" }, map: "course_versions_one_draft_uq")
   @@map("course_versions")
 }
 
@@ -325,6 +331,8 @@ model CourseAssignment {
   moduleProgress ModuleProgress[]
   attempts       EvaluationAttempt[]
 
+  // Como máximo una asignación por usuario y versión, en cualquier estado
+  @@unique([userId, courseVersionId])
   @@index([userId, workspaceId])
   @@index([teamId, workspaceId])
   @@index([assignedBy, workspaceId])

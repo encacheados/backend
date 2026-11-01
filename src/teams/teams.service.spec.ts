@@ -50,6 +50,93 @@ describe('TeamsService', () => {
     service = moduleRef.get(TeamsService);
   });
 
+  describe('listTeams', () => {
+    const teamRow = (members: object[]) => ({ ...team, members });
+    const member = (id: string, name: string, status: string) => ({
+      membership: { status, user: { id, name } },
+    });
+
+    it('devuelve cada equipo con sus miembros y el estado de cada uno', async () => {
+      tenantPrisma.team.findMany.mockResolvedValue([
+        teamRow([member(anaId, 'Ana', 'active'), member(beaId, 'Bea', 'inactive')]),
+      ]);
+
+      await expect(service.listTeams({})).resolves.toEqual({
+        teams: [
+          {
+            ...team,
+            members: [
+              { id: anaId, name: 'Ana', status: 'active' },
+              { id: beaId, name: 'Bea', status: 'inactive' },
+            ],
+          },
+        ],
+      });
+    });
+
+    it('no expone la estructura anidada de Prisma en la respuesta', async () => {
+      tenantPrisma.team.findMany.mockResolvedValue([teamRow([member(anaId, 'Ana', 'active')])]);
+
+      const { teams } = await service.listTeams({});
+
+      expect(teams[0].members[0]).not.toHaveProperty('membership');
+    });
+
+    it('no filtra por estado si no viene en la query', async () => {
+      tenantPrisma.team.findMany.mockResolvedValue([]);
+
+      await service.listTeams({});
+
+      const { select } = tenantPrisma.team.findMany.mock.calls[0][0];
+      expect(select.members.where).toEqual({ leftAt: null, membership: { status: undefined } });
+    });
+
+    it.each(['active', 'inactive'] as const)('filtra los miembros por el estado %s', async (status) => {
+      tenantPrisma.team.findMany.mockResolvedValue([]);
+
+      await service.listTeams({ status });
+
+      const { select } = tenantPrisma.team.findMany.mock.calls[0][0];
+      expect(select.members.where).toEqual({ leftAt: null, membership: { status } });
+    });
+
+    it('excluye siempre a quienes ya salieron del equipo', async () => {
+      tenantPrisma.team.findMany.mockResolvedValue([]);
+
+      await service.listTeams({ status: 'inactive' });
+
+      const { select } = tenantPrisma.team.findMany.mock.calls[0][0];
+      expect(select.members.where.leftAt).toBeNull();
+    });
+
+    it('mantiene un equipo sin miembros que cumplan el filtro', async () => {
+      tenantPrisma.team.findMany.mockResolvedValue([teamRow([])]);
+
+      await expect(service.listTeams({ status: 'inactive' })).resolves.toEqual({
+        teams: [{ ...team, members: [] }],
+      });
+    });
+
+    it('ordena los equipos y sus miembros por nombre', async () => {
+      tenantPrisma.team.findMany.mockResolvedValue([]);
+
+      await service.listTeams({});
+
+      const { orderBy, select } = tenantPrisma.team.findMany.mock.calls[0][0];
+      expect(orderBy).toEqual({ name: 'asc' });
+      expect(select.members.orderBy).toEqual([
+        { membership: { user: { name: 'asc' } } },
+        { userId: 'asc' },
+      ]);
+    });
+
+    it('devuelve una lista vacía si no hay equipos', async () => {
+      tenantPrisma.team.findMany.mockResolvedValue([]);
+
+      await expect(service.listTeams({})).resolves.toEqual({ teams: [] });
+    });
+  });
+
   describe('getCompliance', () => {
     it('devuelve el cumplimiento de cada equipo con su id y nombre', async () => {
       tenantPrisma.team.findMany.mockResolvedValue([

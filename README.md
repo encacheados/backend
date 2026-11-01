@@ -39,29 +39,9 @@ Cada paso de la base de datos se explica en la sección siguiente.
 
 ## Multi-tenant (workspaces)
 
-El tenant es el **workspace**. Un usuario puede ser miembro de varios, y cada request trabaja sobre uno solo, que se indica con el header `X-Workspace-Id`.
+El tenant es el **workspace**. Un usuario puede ser miembro de varios, y cada request trabaja sobre uno solo, que se indica con el header `X-Workspace-Id`. El contrato de la API para quienes la consumen está en [API.md](API.md).
 
-### Para el frontend
-
-1. `POST /api/auth/login` devuelve el token. El token identifica al usuario, no al workspace.
-2. `GET /api/me/workspaces` lista los workspaces activos del usuario con su rol. No pide header.
-3. Cuando el usuario elige uno, el frontend manda su `id` en cada request:
-
-   ```
-   Authorization: Bearer <token>
-   X-Workspace-Id: <id del workspace>
-   ```
-
-4. Para cambiar de workspace basta con cambiar el header. No hay que pedir otro token.
-
-| Respuesta | Cuándo |
-|---|---|
-| `400` | Falta el header o no es un UUID |
-| `403` | El usuario no es miembro activo de ese workspace, o le falta el rol que pide la ruta |
-
-Ninguna ruta lleva el id del workspace en la URL: el header es la única forma de indicarlo, también para las operaciones sobre el workspace mismo (`/api/workspace/members`, `/api/workspace/context`). Las rutas nuevas deben seguir esta convención y obtener el id con `@CurrentWorkspace()`.
-
-### Para el backend
+Ninguna ruta lleva el id del workspace en la URL: el header es la única forma de indicarlo. Las rutas nuevas deben seguir esta convención y obtener el id con `@CurrentWorkspace()`.
 
 Cada request pasa por estas piezas, en orden:
 

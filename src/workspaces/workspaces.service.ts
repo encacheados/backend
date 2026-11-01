@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
 import { UserResponse, UsersService } from '../users/users.service';
 import { AddMemberDto, InvitableRole } from './dto/add-member.dto';
+import { ListMembersQueryDto } from './dto/list-members-query.dto';
 import { AuthenticatedUser } from '../auth/authenticated-user';
 
 export interface UserWorkspaceSummary {
@@ -31,7 +32,16 @@ export interface WorkspaceContext {
   workspace: WorkspaceData;
 }
 
-//select: { role: true, workspace: { select: { id: true, name: true } } },
+export interface WorkspaceMember extends UserResponse {
+  role: UserRole;
+  status: UserStatus
+}
+
+export interface WorkspaceMemberList {
+  members: WorkspaceMember[];
+  total: number;
+}
+
 const USER_WORKSPACE_LIST_SELECT = {
   role: true,
   workspace: {
@@ -47,6 +57,18 @@ const USER_WORKSPACE_LIST_SELECT = {
   },
 } satisfies Prisma.UserWorkspaceSelect;
 
+const WORKSPACE_MEMBER_SELECT = {
+  role: true,
+  status: true,
+  user: { 
+    select: { 
+      id: true, 
+      name: true, 
+      email: true, 
+      rut: true 
+    } 
+  },
+} satisfies Prisma.UserWorkspaceSelect;
 
 @Injectable()
 export class WorkspacesService {
@@ -95,10 +117,13 @@ export class WorkspacesService {
     invitedById: string,
     dto: AddMemberDto,
   ): Promise<UserResponse> {
-    const { role, ...userData } = dto;
+    const { rut, role } = dto;
     try {
       return await this.tenantPrisma.$transaction(async (tx) => {
-        const user = await this.usersService.findOrCreate(userData, tx);
+        const user = await this.usersService.findByRut(rut, tx);
+        if (!user) {
+          throw new NotFoundException('No existe un usuario con ese rut');
+        }
         await this.activateMembership(tx, user.id, workspaceId, role);
         await tx.auditEvent.create({
           data: {
@@ -117,6 +142,24 @@ export class WorkspacesService {
       }
       throw error;
     }
+  }
+
+  async listMembers({ role, status, skip, take }: ListMembersQueryDto): Promise<WorkspaceMemberList> {
+    const where = { status, role };
+    const [memberships, total] = await this.tenantPrisma.$transaction([
+      this.tenantPrisma.userWorkspace.findMany({
+        where,
+        select: WORKSPACE_MEMBER_SELECT,
+        orderBy: [{ user: { name: 'asc' } }, { userId: 'asc' }],
+        skip,
+        take,
+      }),
+      this.tenantPrisma.userWorkspace.count({ where }),
+    ]);
+    return {
+      members: memberships.map(({ role, user, status }) => ({ ...user, role, status })),
+      total,
+    };
   }
 
   private async activateMembership(

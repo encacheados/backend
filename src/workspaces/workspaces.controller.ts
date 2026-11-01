@@ -1,13 +1,14 @@
-import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { CurrentWorkspace } from '../common/tenant/current-workspace.decorator';
 import { UserResponse } from '../users/users.service';
 import { AddMemberDto } from './dto/add-member.dto';
+import { ListMembersQueryDto } from './dto/list-members-query.dto';
 import { WorkspaceAdminGuard } from './workspace-admin.guard';
-import { WorkspaceContext, WorkspacesService } from './workspaces.service';
+import { WorkspaceContext, WorkspaceMemberList, WorkspacesService } from './workspaces.service';
 
-@Controller('workspace')
+@Controller('workspaces')
 export class WorkspacesController {
   constructor(private readonly workspacesService: WorkspacesService) {}
 
@@ -19,6 +20,12 @@ export class WorkspacesController {
     @Body() dto: AddMemberDto,
   ): Promise<UserResponse> {
     return this.workspacesService.addMember(workspaceId, user.id, dto);
+  }
+
+  @Get('members')
+  @UseGuards(WorkspaceAdminGuard)
+  listMembers(@Query() query: ListMembersQueryDto): Promise<WorkspaceMemberList> {
+    return this.workspacesService.listMembers(query);
   }
 
   @Get('context')

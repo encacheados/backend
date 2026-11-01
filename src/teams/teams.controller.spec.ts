@@ -6,7 +6,7 @@ import { TeamsService } from './teams.service';
 
 describe('TeamsController', () => {
   let controller: TeamsController;
-  const service = { createTeam: jest.fn(), assignMembers: jest.fn() };
+  const service = { listTeams: jest.fn(), createTeam: jest.fn(), assignMembers: jest.fn() };
 
   const teamId = '2b3c4d5e-6f70-4a1b-8c2d-3e4f5a6b7c8d';
   const adminId = '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a';
@@ -24,6 +24,19 @@ describe('TeamsController', () => {
       .useValue({ canActivate: () => true })
       .compile();
     controller = moduleRef.get(TeamsController);
+  });
+
+  it('lista los equipos delegando en el servicio con la query recibida', async () => {
+    const query = { status: 'active' as const };
+    const list = {
+      teams: [
+        { id: teamId, name: 'Ventas', members: [{ id: memberIds[0], name: 'Ana', status: 'active' }] },
+      ],
+    };
+    service.listTeams.mockResolvedValue(list);
+
+    await expect(controller.list(query)).resolves.toEqual(list);
+    expect(service.listTeams).toHaveBeenCalledWith(query);
   });
 
   it('crea un equipo delegando en el servicio con el administrador como autor', async () => {

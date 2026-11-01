@@ -1,7 +1,10 @@
 import { Controller, Get } from '@nestjs/common';
 import { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { CurrentRole } from '../common/tenant/current-role.decorator';
 import { SkipTenant } from '../common/tenant/skip-tenant.decorator';
+import { MyCourseList, CoursesService } from '../courses/courses.service';
+import { UserRole } from '../generated/prisma/client';
 import { UserWorkspaceSummary, WorkspacesService } from '../workspaces/workspaces.service';
 import { AssignmentsResponse, AssignmentsService } from '../assignments/assignments.service';
 
@@ -10,6 +13,7 @@ export class MeController {
   constructor(
     private readonly workspacesService: WorkspacesService,
     private readonly assignmentsService: AssignmentsService,
+    private readonly coursesService: CoursesService,
   ) {}
 
   @SkipTenant()
@@ -21,5 +25,13 @@ export class MeController {
   @Get('assignments')
   listAssignments(@CurrentUser() user: AuthenticatedUser): Promise<AssignmentsResponse[]> {
     return this.assignmentsService.listForUser(user.id);
+  }
+
+  @Get('courses')
+  listCourses(
+    @CurrentUser() user: AuthenticatedUser,
+    @CurrentRole() role: UserRole,
+  ): Promise<MyCourseList> {
+    return this.coursesService.listForMember(user.id, role);
   }
 }
