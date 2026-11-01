@@ -5,6 +5,7 @@ coverage/
 src/generated/
 .vscode/
 .docs/
+uploads/
 
 # Patterns
 *.env
