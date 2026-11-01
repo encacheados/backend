@@ -196,6 +196,7 @@ model Course {
 
   @@unique([title, workspaceId])
   @@index([workspaceId])
+  @@index([instructorId, workspaceId])
   @@map("courses")
 }
 

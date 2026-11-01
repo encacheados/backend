@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Prisma, UserRole } from '../generated/prisma/client';
 import { TENANT_PRISMA } from '../prisma/tenant-prisma';
@@ -11,9 +11,11 @@ function prismaError(code: string): Prisma.PrismaClientKnownRequestError {
 describe('CoursesService', () => {
   let service: CoursesService;
   const tx = {
-    course: { create: jest.fn() },
+    course: { create: jest.fn(), findUnique: jest.fn(), updateMany: jest.fn() },
     courseVersion: { create: jest.fn() },
-    auditEvent: { createMany: jest.fn() },
+    user: { findUnique: jest.fn() },
+    userWorkspace: { findFirst: jest.fn() },
+    auditEvent: { create: jest.fn(), createMany: jest.fn() },
   };
   const tenantPrisma = { $transaction: jest.fn(), course: { findMany: jest.fn() } };
 
@@ -34,6 +36,104 @@ describe('CoursesService', () => {
       providers: [CoursesService, { provide: TENANT_PRISMA, useValue: tenantPrisma }],
     }).compile();
     service = moduleRef.get(CoursesService);
+  });
+
+  describe('addInstructor', () => {
+    const rut = '12345678-5';
+    const instructor = {
+      id: '3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70',
+      name: 'Ana',
+      email: 'ana@trace.cl',
+    };
+    const addInstructor = () => service.addInstructor(adminId, workspaceId, courseId, rut);
+
+    const expectNoChanges = () => {
+      expect(tx.course.updateMany).not.toHaveBeenCalled();
+      expect(tx.auditEvent.create).not.toHaveBeenCalled();
+    };
+
+    beforeEach(() => {
+      tx.course.findUnique.mockResolvedValue({ id: courseId, title: dto.title });
+      tx.user.findUnique.mockResolvedValue(instructor);
+      tx.userWorkspace.findFirst.mockResolvedValue({ userId: instructor.id });
+      tx.course.updateMany.mockResolvedValue({ count: 1 });
+    });
+
+    it('devuelve el curso y el instructor sin exponer su correo', async () => {
+      await expect(addInstructor()).resolves.toEqual({
+        courseId,
+        instructor: { id: instructor.id, name: instructor.name },
+      });
+    });
+
+    it('busca al instructor por el rut recibido', async () => {
+      await addInstructor();
+
+      expect(tx.user.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { rut } }),
+      );
+    });
+
+    it('exige que sea un instructor activo', async () => {
+      await addInstructor();
+
+      expect(tx.userWorkspace.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { userId: instructor.id, role: 'instructor', status: 'active' },
+        }),
+      );
+    });
+
+    it('asigna al instructor solo si el curso sigue sin uno', async () => {
+      await addInstructor();
+
+      expect(tx.course.updateMany).toHaveBeenCalledWith({
+        where: { id: courseId, instructorId: null },
+        data: { instructorId: instructor.id },
+      });
+    });
+
+    it('registra el evento de auditoría sobre el curso', async () => {
+      await addInstructor();
+
+      expect(tx.auditEvent.create).toHaveBeenCalledWith({
+        data: {
+          workspaceId,
+          authorUserId: adminId,
+          entityType: 'course',
+          entityId: courseId,
+          description: `Usuario ${instructor.email} asignado como instructor del curso "${dto.title}"`,
+        },
+      });
+    });
+
+    it('responde 404 si el curso no existe', async () => {
+      tx.course.findUnique.mockResolvedValue(null);
+
+      await expect(addInstructor()).rejects.toBeInstanceOf(NotFoundException);
+      expectNoChanges();
+    });
+
+    it('responde 404 si no hay un usuario con ese rut', async () => {
+      tx.user.findUnique.mockResolvedValue(null);
+
+      await expect(addInstructor()).rejects.toBeInstanceOf(NotFoundException);
+      expectNoChanges();
+    });
+
+    it('responde 403 si no es un instructor activo del workspace', async () => {
+      tx.userWorkspace.findFirst.mockResolvedValue(null);
+
+      await expect(addInstructor()).rejects.toBeInstanceOf(ForbiddenException);
+      expectNoChanges();
+    });
+
+    it('responde 409 sin auditar si el curso ya tiene instructor', async () => {
+      tx.course.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(addInstructor()).rejects.toBeInstanceOf(ConflictException);
+      expect(tx.auditEvent.create).not.toHaveBeenCalled();
+    });
   });
 
   describe('listForMember', () => {

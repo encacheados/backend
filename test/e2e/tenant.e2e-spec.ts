@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { ValidationPipe } from '@nestjs/common';
 import type { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -395,6 +396,221 @@ describe('Multi-tenant (e2e)', () => {
         .set('X-Workspace-Id', data.workspaceB)
         .send({ title: 'Curso' })
         .expect(403);
+    });
+  });
+
+  describe('POST /api/courses/:courseId/instructor', () => {
+    const postInstructor = (
+      courseId: string,
+      body: object,
+      token = tokens.adminA,
+      workspaceId = data.workspaceA,
+    ) =>
+      request(app.getHttpServer())
+        .post(`${coursesPath}/${courseId}/instructor`)
+        .set('Authorization', token)
+        .set('X-Workspace-Id', workspaceId)
+        .send(body);
+
+    const createCourse = async (token = tokens.adminA, workspaceId = data.workspaceA) => {
+      const { body } = await request(app.getHttpServer())
+        .post(coursesPath)
+        .set('Authorization', token)
+        .set('X-Workspace-Id', workspaceId)
+        .send({ title: `Curso ${randomUserData().name}`, passingScore: 70 })
+        .expect(201);
+      return body as { id: string; title: string };
+    };
+
+    const createMember = async (role: 'collaborator' | 'instructor') => {
+      const { account, id } = await signup();
+      await addMember(account.rut, role).expect(201);
+      return { account, id };
+    };
+
+    const findInstructorId = async (courseId: string) => {
+      const course = await prisma.course.findUniqueOrThrow({ where: { id: courseId } });
+      return course.instructorId;
+    };
+
+    it('asigna al instructor y responde con el curso y sus datos', async () => {
+      const course = await createCourse();
+      const { account, id } = await createMember('instructor');
+
+      await postInstructor(course.id, { instructorRut: account.rut }).expect(201, {
+        courseId: course.id,
+        instructor: { id, name: account.name },
+      });
+
+      expect(await findInstructorId(course.id)).toBe(id);
+    });
+
+    it('registra el evento de auditoría con el administrador como autor', async () => {
+      const course = await createCourse();
+      const { account } = await createMember('instructor');
+
+      await postInstructor(course.id, { instructorRut: account.rut }).expect(201);
+
+      await expect(
+        prisma.auditEvent.findFirst({
+          where: {
+            entityId: course.id,
+            description: `Usuario ${account.email} asignado como instructor del curso "${course.title}"`,
+          },
+        }),
+      ).resolves.toMatchObject({
+        workspaceId: data.workspaceA,
+        authorUserId: data.adminA,
+        entityType: 'course',
+      });
+    });
+
+    it('hace visible el curso en GET /api/me/courses del instructor', async () => {
+      const course = await createCourse();
+      const { account, id } = await createMember('instructor');
+
+      await postInstructor(course.id, { instructorRut: account.rut }).expect(201);
+
+      await request(app.getHttpServer())
+        .get('/api/me/courses')
+        .set('Authorization', `Bearer ${await app.get(JwtService).signAsync({ sub: id })}`)
+        .set('X-Workspace-Id', data.workspaceA)
+        .expect(200, {
+          courses: [{ id: course.id, title: course.title, status: 'draft' }],
+        });
+    });
+
+    it('responde 409 si el curso ya tiene instructor y conserva el original', async () => {
+      const course = await createCourse();
+      const first = await createMember('instructor');
+      const second = await createMember('instructor');
+      await postInstructor(course.id, { instructorRut: first.account.rut }).expect(201);
+
+      await postInstructor(course.id, { instructorRut: second.account.rut }).expect(409);
+
+      expect(await findInstructorId(course.id)).toBe(first.id);
+    });
+
+    it('acepta una sola de dos asignaciones simultáneas', async () => {
+      const course = await createCourse();
+      const first = await createMember('instructor');
+      const second = await createMember('instructor');
+
+      const responses = await Promise.all(
+        [first, second].map(({ account }) =>
+          postInstructor(course.id, { instructorRut: account.rut }),
+        ),
+      );
+
+      expect(responses.map(({ status }) => status).sort()).toEqual([201, 409]);
+      await expect(
+        prisma.auditEvent.count({
+          where: { entityId: course.id, description: { contains: 'asignado como instructor' } },
+        }),
+      ).resolves.toBe(1);
+    });
+
+    it('responde 404 si el curso no existe', async () => {
+      const { account } = await createMember('instructor');
+
+      await postInstructor(randomUUID(), { instructorRut: account.rut }).expect(404);
+    });
+
+    it('responde 404 si el curso es de otro workspace', async () => {
+      const course = await createCourse(tokens.adminB, data.workspaceB);
+      const { account } = await createMember('instructor');
+
+      await postInstructor(course.id, { instructorRut: account.rut }).expect(404);
+
+      expect(await findInstructorId(course.id)).toBeNull();
+    });
+
+    it('responde 404 si no hay una cuenta con ese rut', async () => {
+      const course = await createCourse();
+
+      await postInstructor(course.id, { instructorRut: randomUserData().rut }).expect(404);
+    });
+
+    it('responde 403 si la persona no pertenece al workspace', async () => {
+      const course = await createCourse();
+      const { account } = await signup();
+
+      await postInstructor(course.id, { instructorRut: account.rut }).expect(403);
+    });
+
+    it('responde 403 si la persona no tiene rol de instructor', async () => {
+      const course = await createCourse();
+      const { account } = await createMember('collaborator');
+
+      await postInstructor(course.id, { instructorRut: account.rut }).expect(403);
+    });
+
+    it('responde 403 si el instructor está inactivo', async () => {
+      const course = await createCourse();
+      const { account, id } = await createMember('instructor');
+      await prisma.userWorkspace.update({
+        where: { userId_workspaceId: { userId: id, workspaceId: data.workspaceA } },
+        data: { status: 'inactive', deactivatedAt: new Date() },
+      });
+
+      await postInstructor(course.id, { instructorRut: account.rut }).expect(403);
+
+      expect(await findInstructorId(course.id)).toBeNull();
+    });
+
+    it('responde 400 si el id del curso no es un UUID', async () => {
+      await postInstructor('no-es-uuid', { instructorRut: randomUserData().rut }).expect(400);
+    });
+
+    it('responde 400 si el rut es inválido', async () => {
+      const course = await createCourse();
+
+      await postInstructor(course.id, { instructorRut: '12345678-0' }).expect(400);
+    });
+
+    it('responde 400 si el body trae campos desconocidos', async () => {
+      const course = await createCourse();
+
+      await postInstructor(course.id, {
+        instructorRut: randomUserData().rut,
+        extra: true,
+      }).expect(400);
+    });
+
+    it('responde 403 a quien no es administrador', async () => {
+      const course = await createCourse();
+      const { account } = await createMember('instructor');
+
+      await postInstructor(course.id, { instructorRut: account.rut }, tokens.collaboratorA).expect(
+        403,
+      );
+    });
+
+    it('responde 403 si el administrador no es miembro del workspace del header', async () => {
+      const course = await createCourse();
+      const { account } = await createMember('instructor');
+
+      await postInstructor(
+        course.id,
+        { instructorRut: account.rut },
+        tokens.adminB,
+      ).expect(403);
+    });
+
+    it('responde 400 sin X-Workspace-Id', async () => {
+      await request(app.getHttpServer())
+        .post(`${coursesPath}/${randomUUID()}/instructor`)
+        .set('Authorization', tokens.adminA)
+        .send({ instructorRut: randomUserData().rut })
+        .expect(400);
+    });
+
+    it('responde 401 sin token', async () => {
+      await request(app.getHttpServer())
+        .post(`${coursesPath}/${randomUUID()}/instructor`)
+        .set('X-Workspace-Id', data.workspaceA)
+        .send({ instructorRut: randomUserData().rut })
+        .expect(401);
     });
   });
 

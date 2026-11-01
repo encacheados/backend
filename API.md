@@ -117,10 +117,13 @@ La contraseña y su hash nunca se devuelven.
 | `POST` | [`/api/auth/signup`](#post-apiauthsignup) | Pública |
 | `GET` | [`/api/me/workspaces`](#get-apimeworkspaces) | Token |
 | `GET` | [`/api/me/assignments`](#get-apimeassignments) | Token + workspace |
+| `GET` | [`/api/me/courses`](#get-apimecourses) | Token + workspace + colaborador o instructor |
 | `GET` | [`/api/workspaces/context`](#get-apiworkspacescontext) | Token + workspace |
 | `GET` | [`/api/workspaces/members`](#get-apiworkspacesmembers) | Token + workspace + admin |
 | `POST` | [`/api/workspaces/members`](#post-apiworkspacesmembers) | Token + workspace + admin |
 | `POST` | [`/api/courses`](#post-apicourses) | Token + workspace + admin |
+| `POST` | [`/api/courses/:courseId/instructor`](#post-apicoursescourseidinstructor) | Token + workspace + admin |
+| `GET` | [`/api/teams`](#get-apiteams) | Token + workspace + admin |
 | `POST` | [`/api/teams`](#post-apiteams) | Token + workspace + admin |
 | `PATCH` | [`/api/teams/assign-members`](#patch-apiteamsassign-members) | Token + workspace + admin |
 | `GET` | [`/api/dashboard/summary`](#get-apidashboardsummary) | Token + workspace + admin |
@@ -330,6 +333,48 @@ Una persona puede tener más de una asignación de la misma versión de un curso
 
 **Errores:** solo los [comunes de rutas de workspace](#errores-comunes).
 
+### `GET /api/me/courses`
+
+Lista los cursos del usuario autenticado en el workspace del header, según su rol en ese workspace. **Requiere token, `X-Workspace-Id` y ser `collaborator` o `instructor` activo del workspace.**
+
+| Rol | Cursos que devuelve |
+|---|---|
+| `instructor` | Los cursos donde es el instructor, en cualquier estado. |
+| `collaborator` | Los cursos donde tiene al menos una asignación que no está en estado `expired`. |
+| `admin` | Ninguno: responde `403`. |
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "courses": [
+    {
+      "id": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+      "title": "Inducción de seguridad",
+      "status": "published"
+    }
+  ]
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `courses[].id` | string (UUID) | Id del curso. |
+| `courses[].title` | string | Título del curso. |
+| `courses[].status` | string | Estado del curso, no de la asignación: `published` si alguna versión está publicada; si no, `draft` si alguna está en borrador o el curso no tiene versiones; si no, `retired`. |
+
+La lista viene ordenada por título, sin paginación, y cada curso aparece una sola vez aunque tenga varias asignaciones. Si no hay cursos, devuelve `{ "courses": [] }`.
+
+Una asignación con el plazo vencido sigue contando mientras su estado no sea `expired`. Para ver el avance o el plazo de cada asignación, usa [`GET /api/me/assignments`](#get-apimeassignments).
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `403` | `Solo colaboradores e instructores tienen cursos propios` | El usuario es `admin` del workspace. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
 ---
 
 ## Workspace activo
@@ -516,6 +561,59 @@ Crea un curso en el workspace del header junto con su versión 1, vacía y en es
 
 También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 
+### `POST /api/courses/:courseId/instructor`
+
+Asigna el instructor de un curso que aún no tiene uno, buscándolo por su RUT. Un curso tiene como máximo un instructor y esta ruta no permite reemplazarlo. **Requiere token, `X-Workspace-Id` y ser `admin` activo del workspace.** La asignación queda registrada como evento de auditoría del curso.
+
+**Parámetros de ruta**
+
+| Parámetro | Tipo | Descripción |
+|---|---|---|
+| `courseId` | string (UUID) | Curso del workspace del header. |
+
+**Body**
+
+| Campo | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `instructorRut` | string | Sí | RUT de un `instructor` activo del workspace. **A diferencia de otras rutas, solo se acepta en formato canónico** (`18567890-K`, sin puntos, con guion y dígito verificador en mayúscula). |
+
+```json
+{
+  "instructorRut": "18567890-K"
+}
+```
+
+**Respuesta `201 Created`**
+
+```json
+{
+  "courseId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+  "instructor": {
+    "id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+    "name": "Pedro Fuentes"
+  }
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `courseId` | string (UUID) | Id del curso. |
+| `instructor.id` | string (UUID) | Id de usuario del instructor. |
+| `instructor.name` | string | Nombre del instructor. |
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Validation failed (uuid is expected)` | `courseId` no es un UUID. |
+| `400` | `["instructorRut debe ser un RUT válido con formato 12345678-K"]` | `instructorRut` falta, no está en formato canónico o el dígito verificador no corresponde. |
+| `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo pero no `admin`. |
+| `403` | `Solo se pueden agregar instructores del workspace a este cargo` | La persona del RUT no pertenece al workspace, no tiene rol `instructor` o su membresía está inactiva. |
+| `404` | `El curso o instructor seleccionado no existe` | El curso no existe, pertenece a otro workspace o ninguna cuenta tiene ese RUT. |
+| `409` | `Ya hay un instructor en este curso` | El curso ya tiene instructor, incluso si otra solicitud lo asignó al mismo tiempo. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
 ---
 
 ## Equipos
@@ -537,6 +635,63 @@ Todas las rutas de esta sección **requieren token, `X-Workspace-Id` y ser `admi
 | `400` | `["each value in membersIds must be a UUID", "membersIds must be an array"]` | `membersIds` viene pero no es un arreglo. |
 | `400` | `Todos los miembros deben ser colaboradores activos del workspace` | Algún id no corresponde a un colaborador activo del workspace. No se crea ni modifica nada. |
 | `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo pero no `admin`. |
+
+### `GET /api/teams`
+
+Lista los equipos del workspace del header con sus miembros actuales.
+
+**Sin filtros devuelve a los miembros activos e inactivos.** Quien consulta los acota con `status`.
+
+**Query**
+
+| Parámetro | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `status` | string | No | `active` o `inactive`: estado de la membresía en el workspace. |
+
+```
+GET /api/teams?status=active
+```
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "teams": [
+    {
+      "id": "2b3c4d5e-6f70-4a1b-8c2d-3e4f5a6b7c8d",
+      "name": "Ventas",
+      "members": [
+        {
+          "id": "3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70",
+          "name": "Ana Rojas",
+          "status": "active"
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `teams[].id` | string (UUID) | Id del equipo. |
+| `teams[].name` | string | Nombre del equipo. |
+| `teams[].members[].id` | string (UUID) | Id de usuario del miembro. |
+| `teams[].members[].name` | string | Nombre del miembro. |
+| `teams[].members[].status` | string | `active` o `inactive`: estado de la membresía en el workspace. |
+
+- **Filtro:** `status` acota los miembros, no los equipos. Un equipo sin miembros que coincidan aparece con `members: []`.
+- **Personas que salieron del equipo:** nunca aparecen, aunque no se use `status`.
+- **Orden:** equipos y miembros vienen ordenados por nombre, sin paginación.
+- **Sin equipos:** devuelve `{ "teams": [] }`.
+
+**Errores**
+
+Los de `membersIds` y `Todos los miembros...` de la sección no aplican a esta ruta.
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["status must be one of the following values: active, inactive"]` | `status` no es un estado válido. Distingue mayúsculas y no admite varios valores. |
 
 ### `POST /api/teams`
 

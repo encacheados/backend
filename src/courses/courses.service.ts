@@ -1,5 +1,5 @@
-import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
-import { AssignmentStatus, EntityType, Prisma, UserRole, VersionStatus } from '../generated/prisma/client';
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { AssignmentStatus, EntityType, Prisma, UserRole, UserStatus, VersionStatus } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
 import { effectiveStatus } from './course-status';
@@ -26,9 +26,69 @@ export interface MyCourseList {
   courses: MyCourse[];
 }
 
+export interface CourseInstructorResponse {
+  courseId: string;
+  instructor: { id: string; name: string };
+}
+
 @Injectable()
 export class CoursesService {
   constructor(@InjectTenantPrisma() private readonly tenantPrisma: TenantPrismaClient) {}
+
+  async addInstructor(
+    authorId: string,
+    workspaceId: string,
+    courseId: string,
+    instructorRut: string,
+  ): Promise<CourseInstructorResponse> {
+    return this.tenantPrisma.$transaction(async (tx) => {
+      const course = await tx.course.findUnique({
+        where: { id: courseId },
+        select: { id: true, title: true },
+      });
+      const instructor = await tx.user.findUnique({
+        where: { rut: instructorRut },
+        select: { id: true, name: true, email: true },
+      });
+
+      if (!course || !instructor) {
+        throw new NotFoundException('El curso o instructor seleccionado no existe');
+      }
+
+      const relation = await tx.userWorkspace.findFirst({
+        where: { userId: instructor.id, role: UserRole.instructor, status: UserStatus.active },
+        select: { userId: true },
+      });
+
+      if (!relation) {
+        throw new ForbiddenException('Solo se pueden agregar instructores del workspace a este cargo');
+      }
+
+      const { count } = await tx.course.updateMany({
+        where: { id: courseId, instructorId: null },
+        data: { instructorId: instructor.id },
+      });
+
+      if (count === 0) {
+        throw new ConflictException('Ya hay un instructor en este curso');
+      }
+
+      await tx.auditEvent.create({
+        data: {
+          workspaceId,
+          authorUserId: authorId,
+          entityType: EntityType.course,
+          entityId: course.id,
+          description: `Usuario ${instructor.email} asignado como instructor del curso "${course.title}"`,
+        },
+      });
+
+      return {
+        courseId: course.id,
+        instructor: { id: instructor.id, name: instructor.name },
+      };
+    });
+  }
 
   async listForMember(userId: string, role: UserRole): Promise<MyCourseList> {
     const courses = await this.tenantPrisma.course.findMany({
