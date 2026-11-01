@@ -113,32 +113,115 @@ describe('Multi-tenant (e2e)', () => {
   });
 
   describe('POST /api/courses', () => {
-    it('crea el curso en el workspace del header', async () => {
-      const title = `Curso ${randomUserData().name}`;
-
-      await request(app.getHttpServer())
+    const newCourse = () => ({ title: `Curso ${randomUserData().name}`, passingScore: 70 });
+    const createCourse = (course: object) =>
+      request(app.getHttpServer())
         .post(coursesPath)
         .set('Authorization', tokens.adminA)
         .set('X-Workspace-Id', data.workspaceA)
-        .send({ title })
-        .expect(201, { title });
+        .send(course);
 
-      await expect(
-        prisma.course.count({ where: { title, workspaceId: data.workspaceA } }),
-      ).resolves.toBe(1);
+    it('crea el curso en el workspace del header', async () => {
+      const course = newCourse();
+
+      const { body } = await createCourse(course).expect(201);
+
+      const stored = await prisma.course.findFirstOrThrow({
+        where: { title: course.title, workspaceId: data.workspaceA },
+      });
+      expect(body).toEqual({ id: stored.id, title: course.title });
     });
 
-    it('responde 409 si el título ya existe en el workspace', async () => {
-      const title = `Curso ${randomUserData().name}`;
-      const create = () =>
+    it('crea una única versión 1 vacía en borrador sin máximo de intentos', async () => {
+      const { body } = await createCourse({ ...newCourse(), passingScore: 62.5 }).expect(201);
+
+      const versions = await prisma.courseVersion.findMany({
+        where: { courseId: body.id },
+        include: { _count: { select: { modules: true, questions: true } } },
+      });
+      expect(versions).toHaveLength(1);
+      expect(versions[0]).toMatchObject({
+        versionNumber: 1,
+        status: 'draft',
+        maxAttempts: null,
+        publishedAt: null,
+        _count: { modules: 0, questions: 0 },
+      });
+      expect(Number(versions[0].passingScore)).toBe(62.5);
+    });
+
+    it('guarda el máximo de intentos en la versión', async () => {
+      const { body } = await createCourse({ ...newCourse(), maxAttempts: 3 }).expect(201);
+
+      await expect(
+        prisma.courseVersion.findFirstOrThrow({ where: { courseId: body.id } }),
+      ).resolves.toMatchObject({ maxAttempts: 3 });
+    });
+
+    it('registra la auditoría del curso y de la versión con el admin como autor', async () => {
+      const course = newCourse();
+
+      const { body } = await createCourse(course).expect(201);
+
+      const events = await prisma.auditEvent.findMany({
+        where: { entityId: body.id, workspaceId: data.workspaceA },
+      });
+      expect(events.map(({ description }) => description).sort()).toEqual([
+        `Curso "${course.title}" creado`,
+        `Versión 1 del curso "${course.title}" creada en borrador`,
+      ]);
+      expect(events.every(({ authorUserId }) => authorUserId === data.adminA)).toBe(true);
+    });
+
+    it('cuenta el curso nuevo como borrador en el resumen del dashboard', async () => {
+      const summary = () =>
         request(app.getHttpServer())
-          .post(coursesPath)
+          .get('/api/dashboard/summary')
           .set('Authorization', tokens.adminA)
           .set('X-Workspace-Id', data.workspaceA)
-          .send({ title });
+          .expect(200);
+      const before = await summary();
 
-      await create().expect(201);
-      await create().expect(409);
+      await createCourse(newCourse()).expect(201);
+
+      const after = await summary();
+      expect(after.body.draftCourses).toBe(before.body.draftCourses + 1);
+      expect(after.body.activeCourses).toBe(before.body.activeCourses);
+    });
+
+    it('responde 409 sin crear otra versión ni auditoría si el título ya existe', async () => {
+      const course = newCourse();
+
+      const { body } = await createCourse(course).expect(201);
+      await createCourse(course).expect(409);
+
+      await expect(prisma.courseVersion.count({ where: { courseId: body.id } })).resolves.toBe(1);
+      await expect(
+        prisma.auditEvent.count({ where: { entityId: body.id, workspaceId: data.workspaceA } }),
+      ).resolves.toBe(2);
+    });
+
+    it('responde 400 sin crear el curso si falta passingScore', async () => {
+      const { title } = newCourse();
+
+      await createCourse({ title }).expect(400);
+
+      await expect(prisma.course.count({ where: { title } })).resolves.toBe(0);
+    });
+
+    it.each([
+      { passingScore: -1 },
+      { passingScore: 101 },
+      { passingScore: 70.123 },
+      { passingScore: '70' },
+      { maxAttempts: 0 },
+      { maxAttempts: 1.5 },
+    ])('responde 400 con %j', async (invalid) => {
+      await createCourse({ ...newCourse(), ...invalid }).expect(400);
+    });
+
+    it.each([0, 100])('acepta passingScore %d', async (passingScore) => {
+      await createCourse({ ...newCourse(), passingScore }).expect(201);
     });
 
     it('responde 400 sin X-Workspace-Id', async () => {
@@ -176,7 +259,7 @@ describe('Multi-tenant (e2e)', () => {
         .set('X-Workspace-Id', data.workspaceA)
         .expect(200, {
           activeCourses: 0,
-          draftCourses: 0,
+          draftCourses: await prisma.course.count({ where: { workspaceId: data.workspaceA } }),
           enrolledPeople: 0,
           compliancePercentage: null,
         });

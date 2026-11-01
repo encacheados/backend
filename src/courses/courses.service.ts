@@ -1,5 +1,5 @@
 import { ConflictException, Injectable } from '@nestjs/common';
-import { Course, EntityType, Prisma } from '../generated/prisma/client';
+import { EntityType, Prisma, VersionStatus } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
 import { CreateCourseDto } from './dto/create-course.dto';
@@ -10,7 +10,10 @@ const COURSE_SELECT = {
   workspaceId: true,
 } satisfies Prisma.CourseSelect;
 
-export type CourseResponse = Pick<Course, 'title'>;
+export interface CourseResponse {
+  title: string,
+  id: string
+};
 
 @Injectable()
 export class CoursesService {
@@ -19,7 +22,7 @@ export class CoursesService {
   async create(
     workspaceId: string,
     authorId: string,
-    { title }: CreateCourseDto,
+    { title, passingScore, maxAttempts }: CreateCourseDto,
   ): Promise<CourseResponse> {
     try {
       return await this.tenantPrisma.$transaction(async (tx) => {
@@ -27,16 +30,31 @@ export class CoursesService {
           data: { title, workspaceId },
           select: COURSE_SELECT,
         });
-        await tx.auditEvent.create({
+        const version = await tx.courseVersion.create({
           data: {
-            workspaceId,
-            authorUserId: authorId,
-            entityType: EntityType.course,
-            entityId: course.id,
-            description: `Curso "${course.title}" creado`,
+            courseId: course.id,
+            status: VersionStatus.draft,
+            passingScore,
+            maxAttempts,
           },
+          select: { versionNumber: true },
         });
-        return {title: course.title};
+        const audit = {
+          workspaceId,
+          authorUserId: authorId,
+          entityType: EntityType.course,
+          entityId: course.id,
+        };
+        await tx.auditEvent.createMany({
+          data: [
+            { ...audit, description: `Curso "${course.title}" creado` },
+            {
+              ...audit,
+              description: `Versión ${version.versionNumber} del curso "${course.title}" creada en borrador`,
+            },
+          ],
+        });
+        return {title: course.title, id: course.id};
       });
     } catch (error) {
       if (isPrismaError(error, PrismaErrorCode.UniqueConstraint)) {

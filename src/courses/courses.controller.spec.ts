@@ -24,8 +24,8 @@ describe('CoursesController', () => {
   });
 
   it('crea un curso delegando en el servicio con el administrador como autor', async () => {
-    const dto = { title: 'Inducción de seguridad' };
-    const course = { title: dto.title };
+    const dto = { title: 'Inducción de seguridad', passingScore: 70, maxAttempts: 3 };
+    const course = { id: '5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b', title: dto.title };
     service.create.mockResolvedValue(course);
 
     await expect(controller.create(workspaceId, admin, dto)).resolves.toEqual(course);
@@ -36,8 +36,8 @@ describe('CoursesController', () => {
     const error = new Error('fallo al crear el curso');
     service.create.mockRejectedValue(error);
 
-    await expect(controller.create(workspaceId, admin, { title: 'Inducción' })).rejects.toBe(
-      error,
-    );
+    await expect(
+      controller.create(workspaceId, admin, { title: 'Inducción', passingScore: 70 }),
+    ).rejects.toBe(error);
   });
 });

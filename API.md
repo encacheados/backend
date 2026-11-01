@@ -6,7 +6,7 @@ Rutas vigentes del backend de TRACE, con lo que reciben, lo que devuelven y los 
 
 - **URL base:** todas las rutas cuelgan del prefijo `/api`. En local la URL base es `http://localhost:8080/api`.
 - **Formato:** los cuerpos se envían y se reciben en JSON (`Content-Type: application/json`).
-- **Campos extra:** el body no admite campos que no estén documentados. Si llega uno, la API responde `400` (`"property <campo> should not exist"`).
+- **Campos extra:** el body y la query no admiten campos que no estén documentados. Si llega uno, la API responde `400` (`"property <campo> should not exist"`).
 - **CORS:** solo se aceptan los orígenes de la variable `CORS_ORIGIN` (por defecto `http://localhost:5173`).
 
 ### Autenticación
@@ -118,6 +118,7 @@ La contraseña y su hash nunca se devuelven.
 | `GET` | [`/api/me/workspaces`](#get-apimeworkspaces) | Token |
 | `GET` | [`/api/me/assignments`](#get-apimeassignments) | Token + workspace |
 | `GET` | [`/api/workspaces/context`](#get-apiworkspacescontext) | Token + workspace |
+| `GET` | [`/api/workspaces/members`](#get-apiworkspacesmembers) | Token + workspace + admin |
 | `POST` | [`/api/workspaces/members`](#post-apiworkspacesmembers) | Token + workspace + admin |
 | `POST` | [`/api/courses`](#post-apicourses) | Token + workspace + admin |
 | `POST` | [`/api/teams`](#post-apiteams) | Token + workspace + admin |
@@ -325,6 +326,8 @@ Lista los cursos asignados al usuario autenticado en el workspace del header. **
 
 La lista viene ordenada por `dueAt` ascendente, con las asignaciones sin plazo al final. Si el usuario no tiene asignaciones, devuelve `[]`.
 
+Una persona puede tener más de una asignación de la misma versión de un curso. Cada una aparece por separado, con su propio `assignmentId` y avance.
+
 **Errores:** solo los [comunes de rutas de workspace](#errores-comunes).
 
 ---
@@ -345,6 +348,62 @@ Entrega el usuario autenticado y el workspace del header, para la cabecera de lo
 ```
 
 **Errores:** solo los [comunes de rutas de workspace](#errores-comunes).
+
+### `GET /api/workspaces/members`
+
+Lista los miembros del workspace del header, de forma paginada. **Requiere token, `X-Workspace-Id` y ser `admin` activo del workspace.**
+
+**Sin filtros devuelve a todos los miembros, activos e inactivos.** Quien consulta acota la búsqueda con `role` y `status`.
+
+**Query**
+
+| Parámetro | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `role` | string | No | `admin`, `instructor` o `collaborator`. |
+| `status` | string | No | `active` o `inactive`: estado de la membresía en el workspace. |
+| `skip` | number | No | Entero mayor o igual a 0. Por defecto `0`. |
+| `take` | number | No | Entero entre 1 y 100. Por defecto `20`. |
+
+```
+GET /api/workspaces/members?role=instructor&status=active&skip=0&take=20
+```
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "members": [
+    {
+      "id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+      "name": "Pedro Fuentes",
+      "email": "pedro.fuentes@andes.example",
+      "rut": "18567890-K",
+      "role": "instructor",
+      "status": "active"
+    }
+  ],
+  "total": 1
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `members` | array | Página pedida. Cada elemento es un [usuario](#modelos-compartidos) con su `role` y `status` en el workspace. |
+| `total` | number | Cantidad de miembros que cumplen los filtros, sin considerar `skip` ni `take`. |
+
+La lista viene ordenada por nombre. Si ningún miembro cumple los filtros, devuelve `{ "members": [], "total": 0 }`.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["role must be one of the following values: instructor, admin, collaborator"]` | `role` no es un rol válido. |
+| `400` | `["status must be one of the following values: active, inactive"]` | `status` no es un estado válido. Distingue mayúsculas y no admite varios valores. |
+| `400` | `["skip must not be less than 0", ...]` | `skip` no es un entero mayor o igual a 0. |
+| `400` | `["take must not be greater than 100", ...]` | `take` no es un entero entre 1 y 100. |
+| `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo del workspace pero no es `admin`. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 
 ### `POST /api/workspaces/members`
 
@@ -413,29 +472,45 @@ También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 
 ### `POST /api/courses`
 
-Crea un curso en el workspace del header. **Requiere token, `X-Workspace-Id` y ser `admin` activo del workspace.** La creación queda registrada como evento de auditoría.
+Crea un curso en el workspace del header junto con su versión 1, vacía y en estado `draft`. **Requiere token, `X-Workspace-Id` y ser `admin` activo del workspace.** La creación del curso y la de la versión quedan registradas como dos eventos de auditoría.
 
 **Body**
 
 | Campo | Tipo | Requerido | Reglas |
 |---|---|---|---|
 | `title` | string | Sí | No vacío. Se le quitan los espacios de los extremos. Único dentro del workspace. |
+| `passingScore` | number | Sí | Puntaje de aprobación de la versión. Entre 0 y 100, con hasta 2 decimales. |
+| `maxAttempts` | number | No | Máximo de intentos de la evaluación. Entero mayor o igual a 1. Si se omite, no hay límite. |
 
 ```json
-{ "title": "Inducción de seguridad" }
+{
+  "title": "Inducción de seguridad",
+  "passingScore": 70,
+  "maxAttempts": 3
+}
 ```
 
 **Respuesta `201 Created`**
 
 ```json
-{ "title": "Inducción de seguridad" }
+{
+  "id": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+  "title": "Inducción de seguridad"
+}
 ```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `id` | string (UUID) | Id del curso. |
+| `title` | string | Título del curso. |
 
 **Errores**
 
 | Código | `message` | Cuándo |
 |---|---|---|
 | `400` | `["title should not be empty", ...]` | `title` falta, está vacío o no es string. |
+| `400` | `["passingScore must not be greater than 100", ...]` | `passingScore` falta, no es un número (por ejemplo, `"70"`), está fuera de 0 a 100 o tiene más de 2 decimales. |
+| `400` | `["maxAttempts must not be less than 1", ...]` | `maxAttempts` no es un entero mayor o igual a 1. |
 | `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo pero no `admin`. |
 | `409` | `Ya existe un curso con ese título en el workspace` | Otro curso del workspace tiene el mismo título. |
 
