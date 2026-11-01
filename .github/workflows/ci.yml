@@ -138,8 +138,6 @@ jobs:
         run: npm run db:generate
       - name: Aplicar migraciones
         run: npm run db:deploy
-      - name: Correr tests
-        run: npm test
       - name: Correr tests unitarios (cobertura mínima 75 %)
         run: npm run test:cov
       # Corre los tres niveles juntos; incluye integración y e2e. Sin umbral: solo reporta.
