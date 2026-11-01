@@ -514,12 +514,12 @@ describe('CoursesService', () => {
     });
 
     describe('getEvaluation', () => {
-      it('devuelve minApprovePercentage como número desde la versión legible', async () => {
+      it('devuelve passingScore como número desde la versión legible', async () => {
         courseAccess.resolveReadable.mockResolvedValue(readable());
 
         await expect(
           service.getEvaluation(courseId, instructorId, UserRole.instructor),
-        ).resolves.toEqual({ courseId, maxAttempts: 3, minApprovePercentage: 70 });
+        ).resolves.toEqual({ courseId, maxAttempts: 3, passingScore: 70 });
       });
 
       it('devuelve maxAttempts null cuando no hay límite', async () => {
@@ -529,7 +529,7 @@ describe('CoursesService', () => {
 
         await expect(
           service.getEvaluation(courseId, adminId, UserRole.collaborator),
-        ).resolves.toEqual({ courseId, maxAttempts: null, minApprovePercentage: 62.5 });
+        ).resolves.toEqual({ courseId, maxAttempts: null, passingScore: 62.5 });
       });
     });
 

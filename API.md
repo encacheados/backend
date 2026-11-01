@@ -715,7 +715,7 @@ El admin crea el curso y le asigna un instructor (rutas de [cursos](#cursos)). D
 - **Quién lee** (`GET`): el instructor asignado y los colaboradores con una asignación vigente (no `expired`) del curso. Los colaboradores no ven `isCorrect` en las preguntas ni `readiness` en el curso. El `admin` ve los cursos con [`GET /api/courses`](#get-apicourses).
 - **Versión:** el curso tiene versiones (ver `status` en [`GET /api/courses`](#get-apicourses)). Solo se edita la versión en borrador (`draft`). Al [publicar](#post-apicoursescourseidpublish), el borrador pasa a `published` y el curso **ya no se puede editar**: cualquier escritura responde `409`.
 - **Qué versión se lee:** el instructor lee el borrador o, si no hay, la versión publicada. Un colaborador lee la versión que tiene asignada.
-- **Nombres:** estas rutas usan `name` para el curso y los módulos, como pidió el frontend. Las rutas anteriores de cursos (`GET` y `POST /api/courses`, `GET /api/me/courses`) siguen usando `title`. Es el mismo dato.
+- **Nombres:** estas rutas usan `name` para el curso y los módulos, como pidió el frontend, y `passingScore` para el puntaje de aprobación en todas partes. Las rutas anteriores de cursos (`GET` y `POST /api/courses`, `GET /api/me/courses`) siguen usando `title`. Es el mismo dato.
 - **Validación:** los errores de body responden `400`, igual que en el resto de la API. `422` queda para archivos no permitidos y para publicar un curso incompleto.
 
 **Errores de la sección**, además de los [errores comunes de rutas de workspace](#errores-comunes):
@@ -808,14 +808,14 @@ Datos de la evaluación final.
 {
   "courseId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
   "maxAttempts": 3,
-  "minApprovePercentage": 40
+  "passingScore": 40
 }
 ```
 
 | Campo | Tipo | Descripción |
 |---|---|---|
 | `maxAttempts` | number \| null | Máximo de intentos, o `null` si no hay límite. |
-| `minApprovePercentage` | number | Puntaje de aprobación. Es el `passingScore` que se envía en el `PATCH`. |
+| `passingScore` | number | Puntaje de aprobación, entre 0 y 100. Es el mismo campo que se envía en el `PATCH`. |
 
 **Errores:** solo los [de la sección](#edición-de-cursos).
 

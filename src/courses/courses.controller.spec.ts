@@ -121,7 +121,7 @@ describe('CoursesController', () => {
     });
 
     it('getEvaluation delega con el usuario y su rol', async () => {
-      const evaluation = { courseId, maxAttempts: 3, minApprovePercentage: 70 };
+      const evaluation = { courseId, maxAttempts: 3, passingScore: 70 };
       service.getEvaluation.mockResolvedValue(evaluation);
 
       await expect(

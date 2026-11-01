@@ -76,7 +76,7 @@ export interface CourseDetail {
 export interface CourseEvaluation {
   courseId: string;
   maxAttempts: number | null;
-  minApprovePercentage: number;
+  passingScore: number;
 }
 
 export interface PublishResponse {
@@ -283,7 +283,7 @@ export class CoursesService {
     return {
       courseId,
       maxAttempts: version.maxAttempts,
-      minApprovePercentage: Number(version.passingScore),
+      passingScore: Number(version.passingScore),
     };
   }
 

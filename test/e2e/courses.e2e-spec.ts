@@ -135,7 +135,7 @@ describe('Edición de cursos (e2e)', () => {
     it('GET /evaluation devuelve los valores nuevos', async () => {
       const { body } = await call('get', `/courses/${courseId}/evaluation`, 'instructorA').expect(200);
 
-      expect(body).toEqual({ courseId, maxAttempts: 2, minApprovePercentage: 40 });
+      expect(body).toEqual({ courseId, maxAttempts: 2, passingScore: 40 });
     });
 
     it('crea un módulo sin archivo', async () => {
