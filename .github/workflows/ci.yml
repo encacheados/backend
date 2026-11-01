@@ -2,7 +2,7 @@ name: CI
 
 on:
   pull_request:
-  workflow_call: # permite que el workflow de release reutilice este CI
+  workflow_call:
   workflow_dispatch:
 
 permissions:
