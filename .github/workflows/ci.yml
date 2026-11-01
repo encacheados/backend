@@ -3,6 +3,7 @@ name: CI
 on:
   pull_request:
   workflow_call: # permite que el workflow de release reutilice este CI
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -54,6 +55,71 @@ jobs:
           path: semgrep.json
           if-no-files-found: ignore
           retention-days: 7
+
+  trivy:
+    name: Trivy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Analizar dependencias
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          format: json
+          output: trivy-report.json
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          ignore-unfixed: false
+          exit-code: "0"
+
+      - name: Publicar reporte
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: trivy-report
+          path: trivy-report.json
+          if-no-files-found: error
+          retention-days: 14
+
+      # Falla con HIGH o CRITICAL, después de publicar el reporte
+      - name: Resumir resultados y evaluar vulnerabilidades
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import collections
+          import json
+          import os
+
+          with open("trivy-report.json") as report:
+              data = json.load(report)
+
+          vulnerabilities = [
+              vulnerability
+              for result in (data.get("Results") or [])
+              for vulnerability in (result.get("Vulnerabilities") or [])
+          ]
+          counts = collections.Counter(
+              vulnerability.get("Severity", "UNKNOWN")
+              for vulnerability in vulnerabilities
+          )
+
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write("## Vulnerabilidades en dependencias\n\n")
+              summary.write("| Severidad | Hallazgos |\n|---|---:|\n")
+              for severity in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"):
+                  summary.write(f"| {severity} | {counts[severity]} |\n")
+              summary.write("\nReporte completo: artifact `trivy-report`.\n")
+
+          if counts["HIGH"] or counts["CRITICAL"]:
+              raise SystemExit("Se encontraron vulnerabilidades HIGH o CRITICAL.")
+          PY
 
   typecheck:
     name: Typecheck
