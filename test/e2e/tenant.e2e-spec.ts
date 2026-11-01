@@ -1212,6 +1212,227 @@ describe('Multi-tenant (e2e)', () => {
     });
   });
 
+  describe('GET /api/dashboard/deadlines', () => {
+    const deadlinesPath = '/api/dashboard/deadlines';
+    const dueAt = '2099-06-15T12:00:00.000Z';
+    const range = { from: '2099-06-01T00:00:00.000Z', to: '2099-07-01T00:00:00.000Z' };
+
+    const listDeadlines = (query: object = range, token = tokens.adminA, workspaceId = data.workspaceA) =>
+      request(app.getHttpServer())
+        .get(deadlinesPath)
+        .query(query)
+        .set('Authorization', token)
+        .set('X-Workspace-Id', workspaceId);
+
+    const createCourse = (title: string, workspaceId = data.workspaceA) =>
+      prisma.course.create({
+        data: { title, workspaceId, versions: { create: { status: 'published' } } },
+        select: { id: true, title: true, versions: { select: { id: true } } },
+      });
+
+    const createTeam = (name: string, workspaceId = data.workspaceA) =>
+      prisma.team.create({ data: { name, workspaceId }, select: { id: true, name: true } });
+
+    const createCollaborator = async () => {
+      const { account, id } = await signup();
+      await addMember(account.rut).expect(201);
+      return id;
+    };
+
+    const assign = (
+      courseVersionId: string,
+      teamId: string,
+      userId: string,
+      date: string | null = dueAt,
+      status: 'pending' | 'in_progress' | 'completed' | 'expired' = 'pending',
+    ) =>
+      prisma.courseAssignment.create({
+        data: {
+          workspaceId: data.workspaceA,
+          teamId,
+          userId,
+          courseVersionId,
+          assignedBy: data.adminA,
+          dueAt: date,
+          status,
+        },
+      });
+
+    const clearCourses = async () => {
+      const inWorkspace = { workspaceId: data.workspaceA };
+      await prisma.courseAssignment.deleteMany({ where: inWorkspace });
+      await prisma.courseVersion.deleteMany({ where: { course: inWorkspace } });
+      await prisma.course.deleteMany({ where: inWorkspace });
+      await prisma.team.deleteMany({
+        where: { ...inWorkspace, name: { startsWith: 'Plazos' } },
+      });
+    };
+
+    beforeEach(clearCourses);
+    afterAll(clearCourses);
+
+    it('agrupa por curso y equipo, contando las asignaciones', async () => {
+      const course = await createCourse('Inducción');
+      const team = await createTeam('Plazos Ventas');
+      const version = course.versions[0].id;
+      await assign(version, team.id, await createCollaborator());
+      await assign(version, team.id, await createCollaborator());
+
+      await listDeadlines().expect(200, {
+        events: [
+          {
+            id: Buffer.from(`${course.id}:${team.id}:${dueAt}`).toString('base64url'),
+            courseId: course.id,
+            courseName: 'Inducción',
+            teamId: team.id,
+            teamName: 'Plazos Ventas',
+            dueAt,
+            assignmentCount: 2,
+          },
+        ],
+      });
+    });
+
+    it('separa cursos, equipos y plazos distintos, ordenados por plazo', async () => {
+      const first = await createCourse('A curso');
+      const second = await createCourse('B curso');
+      const teamA = await createTeam('Plazos A');
+      const teamB = await createTeam('Plazos B');
+      const member = await createCollaborator();
+      const other = await createCollaborator();
+      const later = '2099-06-20T12:00:00.000Z';
+      await assign(first.versions[0].id, teamA.id, member, later);
+      await assign(second.versions[0].id, teamA.id, member);
+      await assign(first.versions[0].id, teamB.id, other);
+
+      const { body } = await listDeadlines().expect(200);
+
+      expect(
+        body.events.map(({ courseName, teamName, dueAt: date }: Record<string, string>) => [
+          courseName,
+          teamName,
+          date,
+        ]),
+      ).toEqual([
+        ['A curso', 'Plazos B', dueAt],
+        ['B curso', 'Plazos A', dueAt],
+        ['A curso', 'Plazos A', later],
+      ]);
+    });
+
+    it('agrupa asignaciones de distintas versiones del mismo curso', async () => {
+      const course = await createCourse('Inducción');
+      const team = await createTeam('Plazos Ventas');
+      const retired = await prisma.courseVersion.create({
+        data: { courseId: course.id, status: 'retired' },
+      });
+      await assign(course.versions[0].id, team.id, await createCollaborator());
+      await assign(retired.id, team.id, await createCollaborator(), dueAt, 'completed');
+
+      const { body } = await listDeadlines().expect(200);
+
+      expect(body.events).toHaveLength(1);
+      expect(body.events[0].assignmentCount).toBe(2);
+    });
+
+    it('incluye el inicio del rango y excluye el fin', async () => {
+      const course = await createCourse('Inducción');
+      const team = await createTeam('Plazos Ventas');
+      const version = course.versions[0].id;
+      await assign(version, team.id, await createCollaborator(), range.from);
+      await assign(version, team.id, await createCollaborator(), range.to);
+
+      const { body } = await listDeadlines().expect(200);
+
+      expect(body.events.map((event: { dueAt: string }) => event.dueAt)).toEqual([range.from]);
+    });
+
+    it('cuenta las completadas y excluye las expiradas y las sin plazo', async () => {
+      const course = await createCourse('Inducción');
+      const team = await createTeam('Plazos Ventas');
+      const version = course.versions[0].id;
+      await assign(version, team.id, await createCollaborator(), dueAt, 'completed');
+      await assign(version, team.id, await createCollaborator(), dueAt, 'in_progress');
+      await assign(version, team.id, await createCollaborator(), dueAt, 'expired');
+      await assign(version, team.id, await createCollaborator(), null);
+
+      const { body } = await listDeadlines().expect(200);
+
+      expect(body.events).toHaveLength(1);
+      expect(body.events[0].assignmentCount).toBe(2);
+    });
+
+    it('cuenta las asignaciones de miembros inactivos', async () => {
+      const course = await createCourse('Inducción');
+      const team = await createTeam('Plazos Ventas');
+      const inactive = await createCollaborator();
+      await assign(course.versions[0].id, team.id, inactive);
+      await prisma.userWorkspace.update({
+        where: { userId_workspaceId: { userId: inactive, workspaceId: data.workspaceA } },
+        data: { status: 'inactive', deactivatedAt: new Date() },
+      });
+
+      const { body } = await listDeadlines().expect(200);
+
+      expect(body.events[0].assignmentCount).toBe(1);
+    });
+
+    it('no entrega plazos de otro workspace', async () => {
+      const course = await createCourse('Inducción');
+      const team = await createTeam('Plazos Ventas');
+      await assign(course.versions[0].id, team.id, await createCollaborator());
+
+      await listDeadlines(range, tokens.adminB, data.workspaceB).expect(200, { events: [] });
+    });
+
+    it('entrega una lista vacía si no hay plazos en el rango', async () => {
+      await listDeadlines().expect(200, { events: [] });
+    });
+
+    it.each([
+      ['falta from', { to: range.to }],
+      ['falta to', { from: range.from }],
+      ['from no es una fecha', { ...range, from: 'ayer' }],
+      ['to no indica zona horaria', { ...range, to: '2099-07-01T00:00:00' }],
+      ['from es posterior a to', { from: range.to, to: range.from }],
+      ['from es igual a to', { from: range.from, to: range.from }],
+      ['hay un parámetro desconocido', { ...range, status: 'pending' }],
+    ])('responde 400 si %s', async (_case, query) => {
+      await listDeadlines(query).expect(400);
+    });
+
+    it('acepta un rango con offset', async () => {
+      await listDeadlines({
+        from: '2099-06-01T00:00:00+02:00',
+        to: '2099-07-01T00:00:00-03:00',
+      }).expect(200);
+    });
+
+    it('responde 403 a quien no es administrador', async () => {
+      await listDeadlines(range, tokens.collaboratorA).expect(403);
+    });
+
+    it('responde 403 si el administrador no es miembro del workspace del header', async () => {
+      await listDeadlines(range, tokens.adminB).expect(403);
+    });
+
+    it('responde 400 sin X-Workspace-Id', async () => {
+      await request(app.getHttpServer())
+        .get(deadlinesPath)
+        .query(range)
+        .set('Authorization', tokens.adminA)
+        .expect(400);
+    });
+
+    it('responde 401 sin token', async () => {
+      await request(app.getHttpServer())
+        .get(deadlinesPath)
+        .query(range)
+        .set('X-Workspace-Id', data.workspaceA)
+        .expect(401);
+    });
+  });
+
   describe('GET /api/teams', () => {
     const teamsPath = '/api/teams';
     const listTeams = (query: object = {}) =>

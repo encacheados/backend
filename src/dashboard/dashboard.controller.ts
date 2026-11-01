@@ -1,6 +1,7 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { WorkspaceAdminGuard } from '../workspaces/workspace-admin.guard';
-import { DashboardService, SummaryResponse } from './dashboard.service';
+import { DashboardService, DeadlineList, SummaryResponse } from './dashboard.service';
+import { DeadlinesQueryDto } from './dto/deadlines-query.dto';
 import { TeamComplianceResponse, TeamsService } from '../teams/teams.service';
 
 
@@ -22,4 +23,8 @@ export class DashboardController {
     return this.teamsService.getCompliance();
   }
 
+  @Get('deadlines')
+  getDeadlines(@Query() query: DeadlinesQueryDto): Promise<DeadlineList> {
+    return this.dashboardService.getDeadlines(query);
+  }
 }

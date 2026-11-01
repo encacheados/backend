@@ -1,4 +1,5 @@
 import { IsISO8601, IsOptional, IsUUID, Matches } from 'class-validator';
+import { ISO_TIMEZONE_MESSAGE, ISO_TIMEZONE_SUFFIX } from '../../common/dto/iso-date';
 
 export class CreateAssignmentDto {
   @IsUUID()
@@ -9,6 +10,6 @@ export class CreateAssignmentDto {
 
   @IsOptional()
   @IsISO8601({ strict: true })
-  @Matches(/(Z|[+-]\d{2}:\d{2})$/, { message: 'dueAt debe indicar su zona horaria' })
+  @Matches(ISO_TIMEZONE_SUFFIX, { message: ISO_TIMEZONE_MESSAGE })
   dueAt?: string;
 }

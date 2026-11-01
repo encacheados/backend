@@ -131,6 +131,7 @@ La contraseña y su hash nunca se devuelven.
 | `POST` | [`/api/assignments`](#post-apiassignments) | Token + workspace + admin |
 | `GET` | [`/api/dashboard/summary`](#get-apidashboardsummary) | Token + workspace + admin |
 | `GET` | [`/api/dashboard/team-compliance`](#get-apidashboardteam-compliance) | Token + workspace + admin |
+| `GET` | [`/api/dashboard/deadlines`](#get-apidashboarddeadlines) | Token + workspace + admin |
 
 ---
 
@@ -986,3 +987,64 @@ Cumplimiento de plazos de cada equipo del workspace del header.
 - **Equipos incluidos:** aparecen todos los equipos del workspace, aunque no tengan asignaciones. Si no hay equipos, devuelve `[]`.
 - **Orden:** la lista no tiene un orden garantizado; el frontend la ordena.
 - **Cambios de equipo:** cada asignación cuenta para el equipo con que fue asignada, aunque la persona se haya cambiado de equipo después.
+
+### `GET /api/dashboard/deadlines`
+
+Lista los plazos de las asignaciones del workspace del header dentro de un rango de fechas. Cada evento agrupa las asignaciones que tienen el mismo curso, el mismo equipo y el mismo plazo exacto.
+
+**Query**
+
+| Parámetro | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `from` | string | Sí | Inicio del rango, **incluido**. ISO 8601 con zona horaria (`Z` o un offset como `-03:00`). |
+| `to` | string | Sí | Fin del rango, **excluido**. Mismo formato que `from` y debe ser posterior a él. |
+
+Un offset positivo debe enviarse codificado en la URL (`%2B02:00`), porque un `+` sin codificar se interpreta como un espacio.
+
+```
+GET /api/dashboard/deadlines?from=2026-11-01T03:00:00.000Z&to=2026-12-01T03:00:00.000Z
+```
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "events": [
+    {
+      "id": "NWU0ZDNjMmItMWEwZi00ZTlkLThjN2ItNmE1ZjRlM2QyYzFi",
+      "courseId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+      "courseName": "Inducción de seguridad",
+      "teamId": "2b3c4d5e-6f70-4a1b-8c2d-3e4f5a6b7c8d",
+      "teamName": "Ventas",
+      "dueAt": "2026-11-15T12:00:00.000Z",
+      "assignmentCount": 12
+    }
+  ]
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `events[].id` | string | Identificador del evento, estable mientras no cambien el curso, el equipo ni el plazo. Es opaco: sirve como clave, pero no se debe interpretar. |
+| `events[].courseId` | string (UUID) | Id del curso. |
+| `events[].courseName` | string | Título del curso. |
+| `events[].teamId` | string (UUID) | Id del equipo con que se hicieron las asignaciones. |
+| `events[].teamName` | string | Nombre del equipo. |
+| `events[].dueAt` | string | Plazo del evento, en UTC. |
+| `events[].assignmentCount` | number | Cantidad de asignaciones del evento. |
+
+- **Plazos distintos:** un mismo curso y equipo genera un evento por cada plazo distinto, comparado al milisegundo.
+- **Asignaciones consideradas:** las que están en `pending`, `in_progress` o `completed`, de cualquier versión del curso. Se excluyen las `expired` y las que no tienen plazo.
+- **Personas contadas:** `assignmentCount` no depende de la situación actual de cada persona, así que incluye a miembros inactivos y a quienes salieron del equipo.
+- **Orden:** por `dueAt` ascendente, luego por título del curso y luego por nombre del equipo. No hay paginación.
+- **Sin resultados:** devuelve `{ "events": [] }`.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["from must be a valid ISO 8601 date string", ...]` | `from` falta o no es una fecha ISO 8601 válida. Con `to` el mensaje es equivalente. |
+| `400` | `["from debe indicar su zona horaria"]` | `from` no termina en `Z` ni en un offset. Con `to` el mensaje es equivalente. |
+| `400` | `from debe ser anterior a to` | `from` es igual o posterior a `to`. |
+
+También aplican los errores indicados al inicio de esta sección.
