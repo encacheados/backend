@@ -1,9 +1,4 @@
-import {
-  BadRequestException,
-  PayloadTooLargeException,
-  UnprocessableEntityException,
-  UnsupportedMediaTypeException,
-} from '@nestjs/common';
+import { PayloadTooLargeException, UnprocessableEntityException } from '@nestjs/common';
 import {
   DEFAULT_FILE_NAME,
   MAX_DOCUMENT_BYTES,
@@ -60,9 +55,9 @@ describe('assertAllowedUpload', () => {
     expect(() => assertAllowedUpload(declared(name, mimeType, size))).not.toThrow();
   });
 
-  it.each([0, -1])('responde 400 si el tamaño es %d', (size) => {
+  it.each([0, -1])('responde 422 si el tamaño es %d', (size) => {
     expect(() => assertAllowedUpload(declared('vacio.pdf', PDF, size))).toThrow(
-      BadRequestException,
+      UnprocessableEntityException,
     );
   });
 
@@ -71,9 +66,9 @@ describe('assertAllowedUpload', () => {
     ['documento.pdf', 'image/png'],
     ['documento.png', PDF],
     ['sin-extension', PDF],
-  ])('responde 415 a %s (%s)', (name, mimeType) => {
+  ])('responde 422 a %s (%s)', (name, mimeType) => {
     expect(() => assertAllowedUpload(declared(name, mimeType))).toThrow(
-      UnsupportedMediaTypeException,
+      UnprocessableEntityException,
     );
   });
 

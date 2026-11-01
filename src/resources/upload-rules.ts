@@ -1,9 +1,4 @@
-import {
-  BadRequestException,
-  PayloadTooLargeException,
-  UnprocessableEntityException,
-  UnsupportedMediaTypeException,
-} from '@nestjs/common';
+import { PayloadTooLargeException, UnprocessableEntityException } from '@nestjs/common';
 import { extname, posix } from 'node:path';
 import type { ObjectMetadata } from '../storage/storage.service';
 
@@ -57,13 +52,13 @@ export function normalizeFileName(originalName: string): string {
 
 export function assertAllowedUpload({ fileName, mimeType, sizeBytes }: DeclaredUpload): void {
   if (sizeBytes <= 0) {
-    throw new BadRequestException('El archivo está vacío');
+    throw new UnprocessableEntityException('El archivo está vacío');
   }
 
   const allowed = ALLOWED_TYPES[mimeType];
   const extension = extname(normalizeFileName(fileName)).toLowerCase();
   if (!allowed?.extensions.includes(extension)) {
-    throw new UnsupportedMediaTypeException(
+    throw new UnprocessableEntityException(
       'Tipo de archivo no permitido. Se aceptan PDF, DOCX, XLSX, PPTX, PNG, JPG, MP4 y WEBM',
     );
   }
