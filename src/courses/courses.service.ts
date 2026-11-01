@@ -1,10 +1,28 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { AssignmentStatus, EntityType, Prisma, UserRole, UserStatus, VersionStatus } from '../generated/prisma/client';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
+import {
+  AssignmentStatus,
+  EntityType,
+  Prisma,
+  ResourceStatus,
+  UserRole,
+  UserStatus,
+  VersionStatus,
+} from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
+import { CourseAccessService, NO_DRAFT_MESSAGE, ReadableCourse } from './course-access.service';
+import { Readiness, checkReadiness } from './course-readiness';
 import { effectiveStatus, effectiveStatusFilter } from './course-status';
 import { CreateCourseDto } from './dto/create-course.dto';
 import { ListCoursesQueryDto } from './dto/list-courses-query.dto';
+import { UpdateCourseDto } from './dto/update-course.dto';
 
 const COURSE_SELECT = {
   id: true,
@@ -44,9 +62,48 @@ export interface CourseList {
   total: number;
 }
 
+export interface CourseDetail {
+  id: string;
+  name: string;
+  description: string | null;
+  updatedAt: Date;
+  status: VersionStatus;
+  instructor: { id: string; name: string } | null;
+  readiness?: Readiness | null;
+}
+
+export interface CourseEvaluation {
+  courseId: string;
+  maxAttempts: number | null;
+  minApprovePercentage: number;
+}
+
+export interface PublishResponse {
+  id: string;
+  status: VersionStatus;
+  publishedAt: Date;
+}
+
+const READINESS_SELECT = {
+  modules: {
+    orderBy: { position: 'asc' },
+    select: {
+      title: true,
+      resources: { where: { status: ResourceStatus.ready }, select: { id: true }, take: 1 },
+    },
+  },
+  questions: {
+    orderBy: { position: 'asc' },
+    select: { options: { select: { isCorrect: true } } },
+  },
+} satisfies Prisma.CourseVersionSelect;
+
 @Injectable()
 export class CoursesService {
-  constructor(@InjectTenantPrisma() private readonly tenantPrisma: TenantPrismaClient) {}
+  constructor(
+    @InjectTenantPrisma() private readonly tenantPrisma: TenantPrismaClient,
+    private readonly courseAccess: CourseAccessService,
+  ) {}
 
   async list({ status, hasInstructor, skip, take }: ListCoursesQueryDto): Promise<CourseList> {
     const where: Prisma.CourseWhereInput = {
@@ -173,12 +230,12 @@ export class CoursesService {
   async create(
     workspaceId: string,
     authorId: string,
-    { title, passingScore, maxAttempts }: CreateCourseDto,
+    { title, description, passingScore, maxAttempts }: CreateCourseDto,
   ): Promise<CourseResponse> {
     try {
       return await this.tenantPrisma.$transaction(async (tx) => {
         const course = await tx.course.create({
-          data: { title, workspaceId },
+          data: { title, description, workspaceId },
           select: COURSE_SELECT,
         });
         const version = await tx.courseVersion.create({
@@ -213,6 +270,178 @@ export class CoursesService {
       }
       throw error;
     }
+  }
+
+  async getCourse(courseId: string, userId: string, role: UserRole): Promise<CourseDetail> {
+    const readable = await this.courseAccess.resolveReadable(courseId, userId, role);
+    return this.toDetail(readable);
+  }
+
+  async getEvaluation(courseId: string, userId: string, role: UserRole): Promise<CourseEvaluation> {
+    const { version } = await this.courseAccess.resolveReadable(courseId, userId, role);
+    return {
+      courseId,
+      maxAttempts: version.maxAttempts,
+      minApprovePercentage: Number(version.passingScore),
+    };
+  }
+
+  async updateCourse(
+    workspaceId: string,
+    userId: string,
+    courseId: string,
+    { name, description, passingScore, maxAttempts }: UpdateCourseDto,
+  ): Promise<CourseDetail> {
+    const draft = await this.findDraftForUpdate(workspaceId, courseId, {
+      changesCourse: name !== undefined || description !== undefined,
+      changesEvaluation: passingScore !== undefined || maxAttempts !== undefined,
+    });
+
+    await this.withUniqueTitle(() =>
+      this.tenantPrisma.$transaction(async (tx) => {
+        if (draft) {
+          await tx.courseVersion.update({ where: { id: draft.id }, data: { passingScore, maxAttempts } });
+        }
+        const { title } = await tx.course.update({
+          where: { id: courseId },
+          data: { title: name, description, updatedAt: new Date() },
+          select: { title: true },
+        });
+        await this.recordCourseEvent(tx, workspaceId, userId, courseId, `Curso "${title}" editado`);
+      }),
+    );
+
+    return this.getCourse(courseId, userId, UserRole.instructor);
+  }
+
+  // La evaluación vive en la versión: solo se busca el borrador si cambia.
+  private async findDraftForUpdate(
+    workspaceId: string,
+    courseId: string,
+    { changesCourse, changesEvaluation }: { changesCourse: boolean; changesEvaluation: boolean },
+  ) {
+    if (!changesCourse && !changesEvaluation) {
+      throw new BadRequestException('Envía al menos un campo para actualizar');
+    }
+    return changesEvaluation ? this.courseAccess.findDraft(workspaceId, courseId) : null;
+  }
+
+  private async withUniqueTitle<T>(operation: () => Promise<T>): Promise<T> {
+    try {
+      return await operation();
+    } catch (error) {
+      if (isPrismaError(error, PrismaErrorCode.UniqueConstraint)) {
+        throw this.duplicateTitle();
+      }
+      throw error;
+    }
+  }
+
+  async publish(workspaceId: string, userId: string, courseId: string): Promise<PublishResponse> {
+    return this.tenantPrisma.$transaction(async (tx) => {
+      const { title, instructorId, draftId } = await this.findPublishableDraft(tx, courseId);
+
+      const { ready, missing } = await this.readinessOf(tx, draftId, instructorId !== null);
+      if (!ready) {
+        throw new UnprocessableEntityException(missing);
+      }
+
+      const publishedAt = await this.promoteDraft(tx, courseId, draftId);
+      await this.recordCourseEvent(
+        tx,
+        workspaceId,
+        userId,
+        courseId,
+        `Curso "${title}" publicado: listo para asignar`,
+      );
+      return { id: courseId, status: VersionStatus.published, publishedAt };
+    });
+  }
+
+  private async toDetail({ course, version, isEditor }: ReadableCourse): Promise<CourseDetail> {
+    const { title, ...rest } = course;
+    const detail = { ...rest, name: title };
+    if (!isEditor) return detail;
+
+    const readiness =
+      version.status === VersionStatus.draft
+        ? await this.readinessOf(this.tenantPrisma, version.id, course.instructor !== null)
+        : null;
+    return { ...detail, readiness };
+  }
+
+  private async findPublishableDraft(tx: Prisma.TransactionClient, courseId: string) {
+    const course = await tx.course.findUnique({
+      where: { id: courseId },
+      select: {
+        title: true,
+        instructorId: true,
+        versions: { where: { status: VersionStatus.draft }, select: { id: true } },
+      },
+    });
+    const [draft] = course?.versions ?? [];
+    if (!course || !draft) {
+      throw new ConflictException(NO_DRAFT_MESSAGE);
+    }
+    return { title: course.title, instructorId: course.instructorId, draftId: draft.id };
+  }
+
+  // Retira la versión publicada anterior: el índice permite una sola publicada por curso.
+  private async promoteDraft(
+    tx: Prisma.TransactionClient,
+    courseId: string,
+    draftId: string,
+  ): Promise<Date> {
+    await tx.courseVersion.updateMany({
+      where: { courseId, status: VersionStatus.published },
+      data: { status: VersionStatus.retired },
+    });
+    const publishedAt = new Date();
+    const { count } = await tx.courseVersion.updateMany({
+      where: { id: draftId, status: VersionStatus.draft },
+      data: { status: VersionStatus.published, publishedAt },
+    });
+    if (count === 0) {
+      throw new ConflictException(NO_DRAFT_MESSAGE);
+    }
+    return publishedAt;
+  }
+
+  private async readinessOf(
+    client: Prisma.TransactionClient,
+    versionId: string,
+    hasInstructor: boolean,
+  ): Promise<Readiness> {
+    const { modules, questions } = await client.courseVersion.findUniqueOrThrow({
+      where: { id: versionId },
+      select: READINESS_SELECT,
+    });
+    return checkReadiness({
+      hasInstructor,
+      modules: modules.map(({ title, resources }) => ({ name: title, hasFile: resources.length > 0 })),
+      questions: questions.map(({ options }) => ({
+        optionCount: options.length,
+        correctCount: options.filter(({ isCorrect }) => isCorrect).length,
+      })),
+    });
+  }
+
+  private async recordCourseEvent(
+    tx: Prisma.TransactionClient,
+    workspaceId: string,
+    userId: string,
+    courseId: string,
+    description: string,
+  ): Promise<void> {
+    await tx.auditEvent.create({
+      data: {
+        workspaceId,
+        authorUserId: userId,
+        entityType: EntityType.course,
+        entityId: courseId,
+        description,
+      },
+    });
   }
 
   private duplicateTitle(): ConflictException {
