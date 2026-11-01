@@ -3,3 +3,7 @@ dist
 .git
 .docs
 *.md
+uploads
+src/generated
+*.env
+

@@ -1,0 +1,190 @@
+name: Rollback
+
+# Devuelve producción a una versión anterior. Opcionalmente restaura la base al momento
+# previo a las migraciones que se deshacen (solo dentro de las 6 horas del plan gratis de Neon).
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Versión a la que volver (vX.Y.Z) o nombre de una revisión de Cloud Run
+        required: true
+        type: string
+      restore_db:
+        description: Restaurar también la base de datos (se pierde lo escrito después del deploy)
+        required: false
+        type: boolean
+        default: false
+      reason:
+        description: Motivo del rollback
+        required: true
+        type: string
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  REGION: southamerica-west1
+  SERVICE: backend
+
+jobs:
+  rollback:
+    name: Rollback
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ steps.smoke.outputs.url }}
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TARGET: ${{ inputs.target }}
+      RESTORE_DB: ${{ inputs.restore_db }}
+      REASON: ${{ inputs.reason }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Autenticar en GCP
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+      - name: Instalar gcloud
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Resolver la revisión destino
+        id: plan
+        run: |
+          gcloud run revisions list --service "$SERVICE" --region "$REGION" --format=json > "$RUNNER_TEMP/revisions.json"
+          gcloud run services describe "$SERVICE" --region "$REGION" --format=json > "$RUNNER_TEMP/service.json"
+          env_of() { jq -r --arg rev "$1" --arg var "$2" \
+            '.[] | select(.metadata.name == $rev) | .spec.containers[0].env[]? | select(.name == $var) | .value' \
+            "$RUNNER_TEMP/revisions.json"; }
+
+          if [[ "$TARGET" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            PREFIX="$SERVICE-${TARGET//./-}-r"
+            TARGET_REV=$(jq -r --arg prefix "$PREFIX" \
+              '[.[] | select(.metadata.name | startswith($prefix))] | sort_by(.metadata.creationTimestamp) | last | .metadata.name // empty' \
+              "$RUNNER_TEMP/revisions.json")
+          else
+            TARGET_REV=$(jq -r --arg rev "$TARGET" '.[] | select(.metadata.name == $rev) | .metadata.name' "$RUNNER_TEMP/revisions.json")
+          fi
+          if [ -z "$TARGET_REV" ]; then
+            echo "::error::No hay ninguna revisión para $TARGET."
+            exit 1
+          fi
+
+          CURRENT_REV=$(jq -r '.status.traffic[] | select(.percent == 100) | .revisionName' "$RUNNER_TEMP/service.json")
+          CURRENT_VERSION=$(env_of "$CURRENT_REV" APP_VERSION)
+          TARGET_VERSION=$(env_of "$TARGET_REV" APP_VERSION)
+          if [ "$TARGET_REV" = "$CURRENT_REV" ] && [ "$RESTORE_DB" != "true" ]; then
+            echo "::error::$TARGET_REV ya está sirviendo producción. Para deshacer solo la base, activen restore_db."
+            exit 1
+          fi
+
+          RESTORE_POINT=""
+          if [ "$RESTORE_DB" = "true" ]; then
+            # La base vuelve al momento previo al primer deploy posterior a la revisión destino.
+            TARGET_CREATED=$(jq -r --arg rev "$TARGET_REV" '.[] | select(.metadata.name == $rev) | .metadata.creationTimestamp' "$RUNNER_TEMP/revisions.json")
+            TARGET_POINT=$(env_of "$TARGET_REV" RESTORE_POINT)
+            RESTORE_POINT=$(jq -r --arg created "$TARGET_CREATED" --arg point "$TARGET_POINT" \
+              '[.[] | select(.metadata.creationTimestamp > $created)
+                    | {created: .metadata.creationTimestamp, point: ([.spec.containers[0].env[]? | select(.name == "RESTORE_POINT") | .value][0] // "")}
+                    | select(.point != "" and .point != $point)]
+               | sort_by(.created) | first | .point // empty' \
+              "$RUNNER_TEMP/revisions.json")
+            if [ -z "$RESTORE_POINT" ]; then
+              echo "::error::No hay deploys con migraciones después de $TARGET_REV; no hay nada que restaurar en la base."
+              exit 1
+            fi
+            AGE=$(( $(date -u +%s) - RESTORE_POINT ))
+            if [ "$AGE" -gt $((6 * 3600)) ]; then
+              echo "::error::El punto de restauración tiene más de 6 horas; Neon ya no lo guarda. Lancen el rollback sin restore_db."
+              exit 1
+            fi
+          fi
+
+          {
+            echo "target_rev=$TARGET_REV"
+            echo "target_version=$TARGET_VERSION"
+            echo "current_rev=$CURRENT_REV"
+            echo "current_version=$CURRENT_VERSION"
+            echo "restore_point=$RESTORE_POINT"
+          } >> "$GITHUB_OUTPUT"
+          echo "Producción: $CURRENT_REV (${CURRENT_VERSION:-sin versión}) → $TARGET_REV (${TARGET_VERSION:-sin versión})"
+
+      - name: Mover el tráfico
+        if: ${{ steps.plan.outputs.target_rev != steps.plan.outputs.current_rev }}
+        env:
+          TARGET_REV: ${{ steps.plan.outputs.target_rev }}
+        run: |
+          gcloud run services update-traffic "$SERVICE" --region "$REGION" \
+            --to-revisions "$TARGET_REV=100" --quiet
+
+      - name: Restaurar la base
+        if: ${{ inputs.restore_db }}
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+          NEON_BRANCH_ID: ${{ vars.NEON_PROD_BRANCH_ID }}
+          RESTORE_POINT: ${{ steps.plan.outputs.restore_point }}
+        run: |
+          bash .github/scripts/neon.sh cleanup
+          bash .github/scripts/neon.sh restore "@$RESTORE_POINT"
+
+      - name: Smoke test
+        id: smoke
+        env:
+          HEALTH_TOKEN: ${{ secrets.HEALTH_TOKEN }}
+          TARGET_VERSION: ${{ steps.plan.outputs.target_version }}
+        run: |
+          URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          bash .github/scripts/smoke-test.sh "$URL" "$TARGET_VERSION"
+
+      - name: Marcar los releases deshechos
+        if: ${{ steps.plan.outputs.target_version != '' && steps.plan.outputs.current_version != '' }}
+        env:
+          TARGET_VERSION: ${{ steps.plan.outputs.target_version }}
+          CURRENT_VERSION: ${{ steps.plan.outputs.current_version }}
+        run: |
+          # Releases entre la versión destino (excluida) y la que estaba sirviendo (incluida).
+          gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref' \
+            | sed 's#^refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V \
+            | awk -v from="$TARGET_VERSION" -v to="$CURRENT_VERSION" '$0 == from {on=1; next} on {print} $0 == to {exit}' \
+            | while read -r TAG; do
+              TITLE=$(gh release view "$TAG" --json name --jq .name 2>/dev/null || true)
+              if [ -z "$TITLE" ] || [[ "$TITLE" == *"(rolled back)"* ]]; then continue; fi
+              BODY=$(gh release view "$TAG" --json body --jq .body)
+              gh release edit "$TAG" --title "$TITLE (rolled back)" \
+                --notes "$BODY"$'\n\n'"---"$'\n'"**Rolled back** a $TARGET_VERSION por @$GITHUB_ACTOR: $REASON"
+              echo "Release marcado: $TAG"
+            done
+
+      - name: Resumen
+        if: ${{ always() }}
+        env:
+          TARGET_REV: ${{ steps.plan.outputs.target_rev }}
+          CURRENT_REV: ${{ steps.plan.outputs.current_rev }}
+          RESTORE_POINT: ${{ steps.plan.outputs.restore_point }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          {
+            echo "## Rollback a $TARGET"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Resultado | $JOB_STATUS |"
+            echo "| Antes | ${CURRENT_REV:-?} |"
+            echo "| Ahora | ${TARGET_REV:-?} |"
+            if [ -n "$RESTORE_POINT" ]; then
+              echo "| Base restaurada a | $(date -u -d "@$RESTORE_POINT" +%Y-%m-%dT%H:%M:%SZ) |"
+            else
+              echo "| Base | sin cambios |"
+            fi
+            echo "| Motivo | $REASON |"
+            echo "| Lanzado por | @$GITHUB_ACTOR |"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -53,6 +53,13 @@ enum AssignmentStatus {
   @@map("assignment_status")
 }
 
+enum ResourceStatus {
+  pending
+  ready
+
+  @@map("resource_status")
+}
+
 // ───────────── Organización y workspaces ─────────────
 
 model Organization {
@@ -94,7 +101,8 @@ model User {
   passHash String @map("pass_hash")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  memberships UserWorkspace[]
+  memberships       UserWorkspace[]
+  resourcesUploaded Resource[]
 
   @@map("users")
 }
@@ -246,14 +254,19 @@ model Module {
 }
 
 model Resource {
-  id          String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  moduleId    String @map("module_id") @db.Uuid
-  mimeType    String @map("mime_type")
-  storagePath String @map("storage_path")
-  contentHash Bytes? @map("content_hash")
+  id           String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  moduleId     String @map("module_id") @db.Uuid
+  mimeType     String @map("mime_type")
+  storagePath  String @unique @map("storage_path")
+  contentHash  Bytes? @map("content_hash")
+  originalName String @map("original_name")
+  sizeBytes    Int    @map("size_bytes")
+  uploadedBy   String @map("uploaded_by") @db.Uuid
+  status       ResourceStatus @default(pending)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
-  module Module @relation(fields: [moduleId], references: [id], onDelete: Restrict, map: "fk_resources_module")
+  module   Module @relation(fields: [moduleId], references: [id], onDelete: Restrict, map: "fk_resources_module")
+  uploader User   @relation(fields: [uploadedBy], references: [id], onDelete: Restrict, map: "fk_resources_uploaded_by")
 
   @@index([moduleId])
   @@map("resources")

@@ -125,7 +125,8 @@ La contraseña y su hash nunca se devuelven.
 | `GET` | [`/api/courses`](#get-apicourses) | Token + workspace + admin |
 | `POST` | [`/api/courses`](#post-apicourses) | Token + workspace + admin |
 | `POST` | [`/api/courses/:courseId/instructor`](#post-apicoursescourseidinstructor) | Token + workspace + admin |
-| `GET` | [`/api/teams`](#get-apiteams) | Token + workspace + admin |
+| `POST` | [`/api/courses/{courseId}/modules/{moduleId}/file`](#post-apicoursescourseidmodulesmoduleidfile) | Token + workspace + admin o instructor |
+| `POST` | [`/api/courses/{courseId}/modules/{moduleId}/file/confirm`](#post-apicoursescourseidmodulesmoduleidfileconfirm) | Token + workspace + admin o instructor |
 | `POST` | [`/api/teams`](#post-apiteams) | Token + workspace + admin |
 | `PATCH` | [`/api/teams/assign-members`](#patch-apiteamsassign-members) | Token + workspace + admin |
 | `POST` | [`/api/assignments`](#post-apiassignments) | Token + workspace + admin |
@@ -687,6 +688,136 @@ Asigna el instructor de un curso que aún no tiene uno, buscándolo por su RUT. 
 | `409` | `Ya hay un instructor en este curso` | El curso ya tiene instructor, incluso si otra solicitud lo asignó al mismo tiempo. |
 
 También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+---
+
+## Archivo de un módulo
+
+Cada módulo tiene **un archivo** (PDF, documento, imagen o video). El archivo no pasa por el backend: el navegador lo sube directo a Cloud Storage con una URL firmada. Por eso la subida tiene tres pasos:
+
+1. **Pedir la subida.** `POST .../file` con el nombre, el tipo y el tamaño del archivo. El backend valida y devuelve una URL de subida.
+2. **Subir el archivo.** `PUT` a esa URL, con el archivo como body. Va directo a Cloud Storage: **no lleva** `Authorization` ni `X-Workspace-Id`.
+3. **Confirmar.** `POST .../file/confirm`. El backend revisa que el archivo llegó con el tamaño y el tipo declarados, y lo deja disponible.
+
+```js
+const { upload } = await api.post(`/courses/${courseId}/modules/${moduleId}/file`, {
+  fileName: file.name,
+  mimeType: file.type,
+  sizeBytes: file.size,
+});
+
+await fetch(upload.url, { method: upload.method, headers: upload.headers, body: file });
+
+const moduleFile = await api.post(`/courses/${courseId}/modules/${moduleId}/file/confirm`);
+```
+
+Para mostrar una barra de progreso, usen `XMLHttpRequest` con `upload.onprogress` en el paso 2.
+
+**Reglas**
+
+- **Quiénes:** `admin` o `instructor` activos del workspace.
+- **Versión del curso:** solo se puede cambiar el archivo de módulos cuya versión del curso está en borrador (`draft`).
+- **Reemplazo:** si el módulo ya tenía archivo, el anterior se borra al confirmar el nuevo. Hasta entonces el anterior sigue disponible.
+- **Header del `PUT`:** hay que enviar exactamente los `headers` que devuelve el paso 1. Si el `Content-Type` cambia, Cloud Storage responde `403`.
+- **Vencimiento:** la URL de subida dura **15 minutos**. Si vence, se pide otra con el paso 1.
+- **Subidas abandonadas:** si se pide la subida y nunca se confirma, el archivo no aparece en ningún lado. Se borra al pedir una nueva subida para el mismo módulo, una vez vencida su URL (15 minutos), o al confirmar otro archivo.
+
+**Tipos permitidos**
+
+| Tipo | `mimeType` | Extensión | Máximo |
+|---|---|---|---|
+| PDF | `application/pdf` | `.pdf` | 20 MB |
+| Word | `application/vnd.openxmlformats-officedocument.wordprocessingml.document` | `.docx` | 20 MB |
+| Excel | `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet` | `.xlsx` | 20 MB |
+| PowerPoint | `application/vnd.openxmlformats-officedocument.presentationml.presentation` | `.pptx` | 20 MB |
+| Imagen PNG | `image/png` | `.png` | 20 MB |
+| Imagen JPG | `image/jpeg` | `.jpg`, `.jpeg` | 20 MB |
+| Video MP4 | `video/mp4` | `.mp4` | 200 MB |
+| Video WebM | `video/webm` | `.webm` | 200 MB |
+
+La extensión del nombre tiene que calzar con el `mimeType`. Las mayúsculas en la extensión no importan.
+
+**Modelo `file`**
+
+Es la forma en que se devuelve el archivo de un módulo:
+
+```json
+{
+  "name": "Política de prevención.pdf",
+  "mimeType": "application/pdf",
+  "size": 482113,
+  "url": "https://storage.googleapis.com/..."
+}
+```
+
+`url` es una URL firmada de descarga que dura **10 minutos**. Sirve para un link o para `<video src>`. Si vence, se vuelve a pedir el módulo.
+
+### `POST /api/courses/{courseId}/modules/{moduleId}/file`
+
+Pide la subida de un archivo para el módulo.
+
+**Body**
+
+| Campo | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `fileName` | string | Sí | No vacío, hasta 255 caracteres. Se guarda sin carpetas ni caracteres de control. |
+| `mimeType` | string | Sí | Uno de los [tipos permitidos](#archivo-de-un-módulo). Usen `file.type`. |
+| `sizeBytes` | integer | Sí | Mayor que 0 y dentro del máximo del tipo. Usen `file.size`. |
+
+```json
+{ "fileName": "Política de prevención.pdf", "mimeType": "application/pdf", "sizeBytes": 482113 }
+```
+
+**Respuesta `201 Created`**
+
+```json
+{
+  "upload": {
+    "url": "https://storage.googleapis.com/...",
+    "method": "PUT",
+    "headers": { "Content-Type": "application/pdf" },
+    "expiresAt": "2026-11-01T12:15:00.000Z"
+  }
+}
+```
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Validation failed (uuid is expected)` | `courseId` o `moduleId` no es un UUID. |
+| `400` | `["sizeBytes must be a positive number", ...]` | Falta un campo, no tiene el tipo correcto o viene un campo extra. |
+| `403` | `Solo un administrador o instructor puede editar material` | El usuario es miembro activo pero `collaborator`. |
+| `404` | `No existe un módulo con id <moduleId> en este curso` | El módulo no existe, no es de ese curso o el curso es de otro workspace. |
+| `409` | `Solo se puede cambiar el material de versiones en borrador` | La versión del curso no está en `draft`. |
+| `413` | `El archivo supera el máximo de 20 MB para este tipo` | `sizeBytes` supera el máximo del tipo (20 o 200 MB). |
+| `422` | `Tipo de archivo no permitido. Se aceptan PDF, DOCX, XLSX, PPTX, PNG, JPG, MP4 y WEBM` | El tipo no está permitido o la extensión no calza con el `mimeType`. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+### `POST /api/courses/{courseId}/modules/{moduleId}/file/confirm`
+
+Confirma la última subida pedida para el módulo. Sin body.
+
+**Respuesta `200 OK`:** el [modelo `file`](#archivo-de-un-módulo) del archivo confirmado.
+
+Si se confirma dos veces, la segunda devuelve el archivo actual sin cambiar nada.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Validation failed (uuid is expected)` | `courseId` o `moduleId` no es un UUID. |
+| `403` | `Solo un administrador o instructor puede editar material` | El usuario es miembro activo pero `collaborator`. |
+| `404` | `No existe un módulo con id <moduleId> en este curso` | El módulo no existe, no es de ese curso o el curso es de otro workspace. |
+| `409` | `No hay una subida pendiente para este módulo` | No se pidió una subida antes (paso 1) y el módulo no tiene archivo. |
+| `409` | `El archivo todavía no se ha subido` | Se pidió la subida pero el `PUT` no llegó a Cloud Storage. Se puede reintentar después del `PUT`. |
+| `422` | `El archivo subido no tiene el tamaño declarado. Vuelve a subirlo` | El archivo subido pesa distinto a `sizeBytes`. Se descarta: hay que volver al paso 1. |
+| `422` | `El archivo subido no tiene el tipo declarado. Vuelve a subirlo` | El archivo subido tiene otro tipo. Se descarta: hay que volver al paso 1. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+**En desarrollo local** (`STORAGE_DRIVER=local`), las URLs de subida y descarga apuntan al propio backend (`/api/local-storage/...`) en vez de a Cloud Storage. El flujo es el mismo y el frontend no tiene que cambiar nada.
 
 ---
 
