@@ -3,10 +3,15 @@ import {
   DOWNLOAD_URL_EXPIRATION,
   DownloadUrl,
   MS_PER_SECOND,
+  ObjectMetadata,
   StorageService,
+  UPLOAD_URL_EXPIRATION,
+  UploadUrl,
   assertValidKey,
   attachmentDisposition,
 } from './storage.service';
+
+const NOT_FOUND = 404;
 
 export class GcsStorageService extends StorageService {
   private readonly bucket: Bucket;
@@ -31,6 +36,33 @@ export class GcsStorageService extends StorageService {
       responseDisposition: attachmentDisposition(fileName),
     });
     return { url, expiresAt };
+  }
+
+  async getUploadUrl(key: string, contentType: string): Promise<UploadUrl> {
+    assertValidKey(key);
+    const expiresAt = new Date(Date.now() + UPLOAD_URL_EXPIRATION * MS_PER_SECOND);
+    const [url] = await this.bucket.file(key).getSignedUrl({
+      version: 'v4',
+      action: 'write',
+      expires: expiresAt,
+      contentType,
+    });
+    return { url, method: 'PUT', headers: { 'Content-Type': contentType }, expiresAt };
+  }
+
+  async getMetadata(key: string): Promise<ObjectMetadata | null> {
+    assertValidKey(key);
+    try {
+      const [metadata] = await this.bucket.file(key).getMetadata();
+      return {
+        size: Number(metadata.size),
+        contentType: metadata.contentType,
+        md5: metadata.md5Hash ? Buffer.from(metadata.md5Hash, 'base64') : undefined,
+      };
+    } catch (error) {
+      if ((error as { code?: number }).code === NOT_FOUND) return null;
+      throw error;
+    }
   }
 
   async delete(key: string): Promise<void> {
