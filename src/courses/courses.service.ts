@@ -18,6 +18,7 @@ import {
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
 import { CourseAccessService, NO_DRAFT_MESSAGE, ReadableCourse } from './course-access.service';
+import { recordAudit } from './course-content';
 import { Readiness, checkReadiness } from './course-readiness';
 import { effectiveStatus, effectiveStatusFilter } from './course-status';
 import { CreateCourseDto } from './dto/create-course.dto';
@@ -426,21 +427,19 @@ export class CoursesService {
     });
   }
 
-  private async recordCourseEvent(
+  private recordCourseEvent(
     tx: Prisma.TransactionClient,
     workspaceId: string,
     userId: string,
     courseId: string,
     description: string,
   ): Promise<void> {
-    await tx.auditEvent.create({
-      data: {
-        workspaceId,
-        authorUserId: userId,
-        entityType: EntityType.course,
-        entityId: courseId,
-        description,
-      },
+    return recordAudit(tx, {
+      workspaceId,
+      authorUserId: userId,
+      entityType: EntityType.course,
+      entityId: courseId,
+      description,
     });
   }
 
