@@ -6,7 +6,7 @@ import { CoursesService } from './courses.service';
 
 describe('CoursesController', () => {
   let controller: CoursesController;
-  const service = { create: jest.fn(), addInstructor: jest.fn() };
+  const service = { list: jest.fn(), create: jest.fn(), addInstructor: jest.fn() };
 
   const adminId = '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a';
   const workspaceId = '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
@@ -22,6 +22,21 @@ describe('CoursesController', () => {
       .useValue({ canActivate: () => true })
       .compile();
     controller = moduleRef.get(CoursesController);
+  });
+
+  it('lista los cursos delegando en el servicio con la query recibida', async () => {
+    const query = { status: 'draft' as const, hasInstructor: true, skip: 0, take: 20 };
+    const list = { courses: [], total: 0 };
+    service.list.mockResolvedValue(list);
+
+    await expect(controller.list(query)).resolves.toEqual(list);
+    expect(service.list).toHaveBeenCalledWith(query);
+  });
+
+  it('exige ser administrador para listar los cursos', () => {
+    expect(new Reflector().get('__guards__', CoursesController.prototype.list)).toEqual([
+      WorkspaceAdminGuard,
+    ]);
   });
 
   it('crea un curso delegando en el servicio con el administrador como autor', async () => {

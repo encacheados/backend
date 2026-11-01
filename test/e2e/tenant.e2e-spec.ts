@@ -614,6 +614,191 @@ describe('Multi-tenant (e2e)', () => {
     });
   });
 
+  describe('GET /api/courses', () => {
+    type VersionStatus = 'draft' | 'published' | 'retired';
+
+    const listCourses = (query: object = {}, token = tokens.adminA, workspaceId = data.workspaceA) =>
+      request(app.getHttpServer())
+        .get(coursesPath)
+        .query(query)
+        .set('Authorization', token)
+        .set('X-Workspace-Id', workspaceId);
+
+    const createCourse = (
+      title: string,
+      statuses: VersionStatus[],
+      instructorId?: string,
+      workspaceId = data.workspaceA,
+    ) =>
+      prisma.course.create({
+        data: {
+          title,
+          workspaceId,
+          instructorId,
+          versions: { create: statuses.map((status) => ({ status })) },
+        },
+        select: { id: true, title: true },
+      });
+
+    const createInstructor = async () => {
+      const { account, id } = await signup();
+      await addMember(account.rut, 'instructor').expect(201);
+      return { account, id };
+    };
+
+    const titles = (body: { courses: { title: string }[] }) =>
+      body.courses.map(({ title }) => title);
+
+    const clearCourses = async () => {
+      const inWorkspace = { workspaceId: data.workspaceA };
+      await prisma.courseVersion.deleteMany({ where: { course: inWorkspace } });
+      await prisma.course.deleteMany({ where: inWorkspace });
+    };
+
+    beforeEach(clearCourses);
+    afterAll(clearCourses);
+
+    it('entrega todos los cursos del workspace ordenados por título y con el total', async () => {
+      const { account, id } = await createInstructor();
+      const second = await createCourse('B curso', ['draft']);
+      const first = await createCourse('A curso', ['published'], id);
+
+      await listCourses().expect(200, {
+        courses: [
+          {
+            id: first.id,
+            title: first.title,
+            status: 'published',
+            instructor: { id, name: account.name, status: 'active' },
+          },
+          { id: second.id, title: second.title, status: 'draft', instructor: null },
+        ],
+        total: 2,
+      });
+    });
+
+    it('sigue mostrando al instructor inactivo y su estado', async () => {
+      const { id } = await createInstructor();
+      await createCourse('Curso', ['draft'], id);
+      await prisma.userWorkspace.update({
+        where: { userId_workspaceId: { userId: id, workspaceId: data.workspaceA } },
+        data: { status: 'inactive', deactivatedAt: new Date() },
+      });
+
+      const { body } = await listCourses({ hasInstructor: true }).expect(200);
+
+      expect(body.courses[0].instructor).toMatchObject({ id, status: 'inactive' });
+    });
+
+    it('no entrega cursos de otro workspace', async () => {
+      await createCourse('Ajeno', ['draft'], undefined, data.workspaceB);
+
+      await listCourses().expect(200, { courses: [], total: 0 });
+    });
+
+    describe('filtro por estado', () => {
+      beforeEach(async () => {
+        await createCourse('publicado', ['published']);
+        await createCourse('publicado con borrador', ['retired', 'published', 'draft']);
+        await createCourse('borrador', ['draft']);
+        await createCourse('borrador con retirada', ['retired', 'draft']);
+        await createCourse('retirado', ['retired', 'retired']);
+      });
+
+      it.each([
+        ['published', ['publicado', 'publicado con borrador']],
+        ['draft', ['borrador', 'borrador con retirada']],
+        ['retired', ['retirado']],
+      ])('con %s entrega solo los cursos con ese estado efectivo', async (status, expected) => {
+        const { body } = await listCourses({ status }).expect(200);
+
+        expect(titles(body)).toEqual(expected);
+        expect(body.total).toBe(expected.length);
+        expect(body.courses.every((course: { status: string }) => course.status === status)).toBe(
+          true,
+        );
+      });
+
+      it('sin status entrega los cursos de todos los estados', async () => {
+        const { body } = await listCourses().expect(200);
+
+        expect(body.total).toBe(5);
+      });
+    });
+
+    describe('filtro por instructor', () => {
+      beforeEach(async () => {
+        const { id } = await createInstructor();
+        await createCourse('con instructor', ['draft'], id);
+        await createCourse('publicado con instructor', ['published'], id);
+        await createCourse('sin instructor', ['draft']);
+      });
+
+      it('con true entrega solo los cursos con instructor', async () => {
+        const { body } = await listCourses({ hasInstructor: 'true' }).expect(200);
+
+        expect(titles(body)).toEqual(['con instructor', 'publicado con instructor']);
+      });
+
+      it('con false entrega solo los cursos sin instructor', async () => {
+        const { body } = await listCourses({ hasInstructor: 'false' }).expect(200);
+
+        expect(titles(body)).toEqual(['sin instructor']);
+      });
+
+      it('combina el filtro con el estado', async () => {
+        const { body } = await listCourses({ hasInstructor: 'true', status: 'draft' }).expect(200);
+
+        expect(titles(body)).toEqual(['con instructor']);
+        expect(body.total).toBe(1);
+      });
+    });
+
+    it('pagina el resultado y mantiene el total de los filtros', async () => {
+      await createCourse('A', ['draft']);
+      await createCourse('B', ['draft']);
+      await createCourse('C', ['draft']);
+      await createCourse('D', ['published']);
+
+      const { body } = await listCourses({ status: 'draft', skip: 1, take: 1 }).expect(200);
+
+      expect(titles(body)).toEqual(['B']);
+      expect(body.total).toBe(3);
+    });
+
+    it.each([
+      ['status', { status: 'active' }],
+      ['hasInstructor', { hasInstructor: '1' }],
+      ['skip', { skip: -1 }],
+      ['take', { take: 101 }],
+      ['un parámetro desconocido', { active: 'true' }],
+    ])('responde 400 si %s es inválido', async (_field, query) => {
+      await listCourses(query).expect(400);
+    });
+
+    it('responde 403 a quien no es administrador', async () => {
+      await listCourses({}, tokens.collaboratorA).expect(403);
+    });
+
+    it('responde 403 si el administrador no es miembro del workspace del header', async () => {
+      await listCourses({}, tokens.adminB).expect(403);
+    });
+
+    it('responde 400 sin X-Workspace-Id', async () => {
+      await request(app.getHttpServer())
+        .get(coursesPath)
+        .set('Authorization', tokens.adminA)
+        .expect(400);
+    });
+
+    it('responde 401 sin token', async () => {
+      await request(app.getHttpServer())
+        .get(coursesPath)
+        .set('X-Workspace-Id', data.workspaceA)
+        .expect(401);
+    });
+  });
+
   describe('GET /api/dashboard/summary', () => {
     it('entrega el resumen del workspace del header al admin', async () => {
       await request(app.getHttpServer())

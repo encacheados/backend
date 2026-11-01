@@ -221,6 +221,8 @@ model CourseVersion {
   assignments CourseAssignment[]
 
   @@unique([courseId, versionNumber])
+  @@unique([courseId], where: { status: "published" }, map: "course_versions_one_published_uq")
+  @@unique([courseId], where: { status: "draft" }, map: "course_versions_one_draft_uq")
   @@map("course_versions")
 }
 

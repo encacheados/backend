@@ -2,6 +2,7 @@ import { ConflictException, ForbiddenException, NotFoundException } from '@nestj
 import { Test } from '@nestjs/testing';
 import { Prisma, UserRole } from '../generated/prisma/client';
 import { TENANT_PRISMA } from '../prisma/tenant-prisma';
+import { effectiveStatusFilter } from './course-status';
 import { CoursesService } from './courses.service';
 
 function prismaError(code: string): Prisma.PrismaClientKnownRequestError {
@@ -17,7 +18,10 @@ describe('CoursesService', () => {
     userWorkspace: { findFirst: jest.fn() },
     auditEvent: { create: jest.fn(), createMany: jest.fn() },
   };
-  const tenantPrisma = { $transaction: jest.fn(), course: { findMany: jest.fn() } };
+  const tenantPrisma = {
+    $transaction: jest.fn(),
+    course: { findMany: jest.fn(), count: jest.fn() },
+  };
 
   const courseId = '5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b';
   const adminId = '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a';
@@ -36,6 +40,112 @@ describe('CoursesService', () => {
       providers: [CoursesService, { provide: TENANT_PRISMA, useValue: tenantPrisma }],
     }).compile();
     service = moduleRef.get(CoursesService);
+  });
+
+  describe('list', () => {
+    const page = { skip: 0, take: 20 };
+
+    const mockCourses = (courses: object[], total = courses.length) => {
+      tenantPrisma.$transaction.mockResolvedValue([courses, total]);
+    };
+
+    it('consulta sin filtros si no vienen en la query', async () => {
+      mockCourses([]);
+
+      await service.list(page);
+
+      const where = {};
+      expect(tenantPrisma.course.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where, orderBy: { title: 'asc' }, ...page }),
+      );
+      expect(tenantPrisma.course.count).toHaveBeenCalledWith({ where });
+    });
+
+    it.each(['draft', 'published', 'retired'] as const)(
+      'usa el filtro del estado efectivo %s en la lista y en el total',
+      async (status) => {
+        mockCourses([]);
+
+        await service.list({ ...page, status });
+
+        const where = effectiveStatusFilter(status);
+        expect(tenantPrisma.course.findMany).toHaveBeenCalledWith(
+          expect.objectContaining({ where }),
+        );
+        expect(tenantPrisma.course.count).toHaveBeenCalledWith({ where });
+      },
+    );
+
+    it.each([
+      [true, { not: null }],
+      [false, null],
+    ])('con hasInstructor %s filtra por instructorId', async (hasInstructor, instructorId) => {
+      mockCourses([]);
+
+      await service.list({ ...page, hasInstructor });
+
+      expect(tenantPrisma.course.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { instructorId } }),
+      );
+    });
+
+    it('combina el estado y hasInstructor', async () => {
+      mockCourses([]);
+
+      await service.list({ ...page, status: 'published', hasInstructor: false });
+
+      expect(tenantPrisma.course.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { ...effectiveStatusFilter('published'), instructorId: null },
+        }),
+      );
+    });
+
+    it('aplica la paginación recibida', async () => {
+      mockCourses([]);
+
+      await service.list({ skip: 10, take: 5 });
+
+      expect(tenantPrisma.course.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ skip: 10, take: 5 }),
+      );
+    });
+
+    it('entrega estado e instructor sin exponer las versiones', async () => {
+      mockCourses(
+        [
+          {
+            id: courseId,
+            title: dto.title,
+            versions: [{ status: 'retired' }, { status: 'draft' }],
+            instructor: { status: 'inactive', user: { id: adminId, name: 'Ana' } },
+          },
+        ],
+        7,
+      );
+
+      await expect(service.list(page)).resolves.toEqual({
+        courses: [
+          {
+            id: courseId,
+            title: dto.title,
+            status: 'draft',
+            instructor: { id: adminId, name: 'Ana', status: 'inactive' },
+          },
+        ],
+        total: 7,
+      });
+    });
+
+    it('entrega instructor null si el curso no tiene', async () => {
+      mockCourses([
+        { id: courseId, title: dto.title, versions: [{ status: 'draft' }], instructor: null },
+      ]);
+
+      const { courses } = await service.list(page);
+
+      expect(courses[0].instructor).toBeNull();
+    });
   });
 
   describe('addInstructor', () => {

@@ -1,5 +1,5 @@
 import { VersionStatus } from '../generated/prisma/client';
-import { effectiveStatus } from './course-status';
+import { effectiveStatus, effectiveStatusFilter } from './course-status';
 
 describe('effectiveStatus', () => {
   const published = { status: VersionStatus.published };
@@ -18,7 +18,24 @@ describe('effectiveStatus', () => {
     expect(effectiveStatus([retired, retired])).toBe('retired');
   });
 
-  it('considera en borrador un curso sin versiones', () => {
-    expect(effectiveStatus([])).toBe('draft');
+});
+
+describe('effectiveStatusFilter', () => {
+  it('filtra los publicados solo por tener una versión publicada', () => {
+    expect(effectiveStatusFilter(VersionStatus.published)).toEqual({
+      versions: { some: { status: 'published' }, none: { status: { in: [] } } },
+    });
+  });
+
+  it('excluye de los borradores a los cursos con versión publicada', () => {
+    expect(effectiveStatusFilter(VersionStatus.draft)).toEqual({
+      versions: { some: { status: 'draft' }, none: { status: { in: ['published'] } } },
+    });
+  });
+
+  it('excluye de los retirados a los cursos con versión publicada o en borrador', () => {
+    expect(effectiveStatusFilter(VersionStatus.retired)).toEqual({
+      versions: { some: { status: 'retired' }, none: { status: { in: ['published', 'draft'] } } },
+    });
   });
 });

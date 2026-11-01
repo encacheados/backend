@@ -1,15 +1,22 @@
-import { Body, Controller, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { CurrentWorkspace } from '../common/tenant/current-workspace.decorator';
 import { WorkspaceAdminGuard } from '../workspaces/workspace-admin.guard';
-import { CourseInstructorResponse, CourseResponse, CoursesService } from './courses.service';
+import { CourseInstructorResponse, CourseList, CourseResponse, CoursesService } from './courses.service';
 import { CreateCourseDto } from './dto/create-course.dto';
 import { AddInstructorDto } from './dto/add-instructor.dto';
+import { ListCoursesQueryDto } from './dto/list-courses-query.dto';
 
 @Controller('courses')
 export class CoursesController {
   constructor(private readonly coursesService: CoursesService) {}
+
+  @Get()
+  @UseGuards(WorkspaceAdminGuard)
+  list(@Query() query: ListCoursesQueryDto): Promise<CourseList> {
+    return this.coursesService.list(query);
+  }
 
   @Post()
   @UseGuards(WorkspaceAdminGuard)

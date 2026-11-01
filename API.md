@@ -121,6 +121,7 @@ La contraseña y su hash nunca se devuelven.
 | `GET` | [`/api/workspaces/context`](#get-apiworkspacescontext) | Token + workspace |
 | `GET` | [`/api/workspaces/members`](#get-apiworkspacesmembers) | Token + workspace + admin |
 | `POST` | [`/api/workspaces/members`](#post-apiworkspacesmembers) | Token + workspace + admin |
+| `GET` | [`/api/courses`](#get-apicourses) | Token + workspace + admin |
 | `POST` | [`/api/courses`](#post-apicourses) | Token + workspace + admin |
 | `POST` | [`/api/courses/:courseId/instructor`](#post-apicoursescourseidinstructor) | Token + workspace + admin |
 | `GET` | [`/api/teams`](#get-apiteams) | Token + workspace + admin |
@@ -361,7 +362,7 @@ Lista los cursos del usuario autenticado en el workspace del header, según su r
 |---|---|---|
 | `courses[].id` | string (UUID) | Id del curso. |
 | `courses[].title` | string | Título del curso. |
-| `courses[].status` | string | Estado del curso, no de la asignación: `published` si alguna versión está publicada; si no, `draft` si alguna está en borrador o el curso no tiene versiones; si no, `retired`. |
+| `courses[].status` | string | Estado del curso, no de la asignación: `published` si alguna versión está publicada; si no, `draft` si alguna está en borrador; si no, `retired`. |
 
 La lista viene ordenada por título, sin paginación, y cada curso aparece una sola vez aunque tenga varias asignaciones. Si no hay cursos, devuelve `{ "courses": [] }`.
 
@@ -514,6 +515,76 @@ También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 ---
 
 ## Cursos
+
+### `GET /api/courses`
+
+Lista los cursos del workspace del header, de forma paginada. **Requiere token, `X-Workspace-Id` y ser `admin` activo del workspace.**
+
+**Sin filtros devuelve todos los cursos.** Quien consulta acota la búsqueda con `status` y `hasInstructor`, que se pueden combinar.
+
+**Query**
+
+| Parámetro | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `status` | string | No | `draft`, `published` o `retired`: estado del curso, calculado como se indica abajo. |
+| `hasInstructor` | boolean | No | `true` para cursos con instructor y `false` para cursos sin instructor. Solo acepta esos dos valores, en minúsculas. |
+| `skip` | number | No | Entero mayor o igual a 0. Por defecto `0`. |
+| `take` | number | No | Entero entre 1 y 100. Por defecto `20`. |
+
+```
+GET /api/courses?status=draft&hasInstructor=false&skip=0&take=20
+```
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "courses": [
+    {
+      "id": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+      "title": "Inducción de seguridad",
+      "status": "published",
+      "instructor": {
+        "id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+        "name": "Pedro Fuentes",
+        "status": "active"
+      }
+    },
+    {
+      "id": "7c6b5a49-3e2d-4f1a-9b8c-0d1e2f3a4b5c",
+      "title": "Protección de datos personales",
+      "status": "draft",
+      "instructor": null
+    }
+  ],
+  "total": 2
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `courses[].id` | string (UUID) | Id del curso. |
+| `courses[].title` | string | Título del curso. |
+| `courses[].status` | string | `published` si alguna versión está publicada; si no, `draft` si alguna está en borrador; si no, `retired`. |
+| `courses[].instructor` | object \| null | Instructor del curso, o `null` si no tiene. |
+| `courses[].instructor.status` | string | `active` o `inactive`: estado de su membresía en el workspace. Un instructor inactivo sigue apareciendo y cuenta para `hasInstructor=true`. |
+| `total` | number | Cantidad de cursos que cumplen los filtros, sin considerar `skip` ni `take`. |
+
+El filtro `status` usa el mismo cálculo que el campo de la respuesta: un curso con una versión publicada y otra en borrador aparece solo con `status=published`.
+
+La lista viene ordenada por título. Si ningún curso cumple los filtros, devuelve `{ "courses": [], "total": 0 }`.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["status must be one of the following values: draft, published, retired"]` | `status` no es un estado válido. Distingue mayúsculas y no admite varios valores. |
+| `400` | `["hasInstructor must be a boolean value"]` | `hasInstructor` no es `true` ni `false`. |
+| `400` | `["skip must not be less than 0", ...]` | `skip` no es un entero mayor o igual a 0. |
+| `400` | `["take must not be greater than 100", ...]` | `take` no es un entero entre 1 y 100. |
+| `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo pero no `admin`. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 
 ### `POST /api/courses`
 

@@ -1,10 +1,14 @@
-import { VersionStatus } from '../generated/prisma/client';
+import { Prisma, VersionStatus } from '../generated/prisma/client';
 
 const STATUS_PRIORITY = [VersionStatus.published, VersionStatus.draft, VersionStatus.retired];
 
 export function effectiveStatus(versions: { status: VersionStatus }[]): VersionStatus {
-  const status = STATUS_PRIORITY.find((candidate) =>
+  return STATUS_PRIORITY.find((candidate) =>
     versions.some((version) => version.status === candidate),
-  );
-  return status ?? VersionStatus.draft;
+  )!;
+}
+
+export function effectiveStatusFilter(status: VersionStatus): Prisma.CourseWhereInput {
+  const higherPriority = STATUS_PRIORITY.slice(0, STATUS_PRIORITY.indexOf(status));
+  return { versions: { some: { status }, none: { status: { in: higherPriority } } } };
 }
