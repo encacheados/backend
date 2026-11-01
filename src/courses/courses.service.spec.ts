@@ -1,4 +1,10 @@
-import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Prisma, UserRole } from '../generated/prisma/client';
 import { TENANT_PRISMA } from '../prisma/tenant-prisma';
@@ -13,8 +19,13 @@ function prismaError(code: string): Prisma.PrismaClientKnownRequestError {
 describe('CoursesService', () => {
   let service: CoursesService;
   const tx = {
-    course: { create: jest.fn(), findUnique: jest.fn(), updateMany: jest.fn() },
-    courseVersion: { create: jest.fn() },
+    course: { create: jest.fn(), findUnique: jest.fn(), updateMany: jest.fn(), update: jest.fn() },
+    courseVersion: {
+      create: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
+    },
     user: { findUnique: jest.fn() },
     userWorkspace: { findFirst: jest.fn() },
     auditEvent: { create: jest.fn(), createMany: jest.fn() },
@@ -23,6 +34,7 @@ describe('CoursesService', () => {
   const tenantPrisma = {
     $transaction: jest.fn(),
     course: { findMany: jest.fn(), count: jest.fn() },
+    courseVersion: { findUniqueOrThrow: jest.fn() },
   };
 
   const courseId = '5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b';
@@ -317,6 +329,16 @@ describe('CoursesService', () => {
       );
     });
 
+    it('guarda la descripción si viene en el dto', async () => {
+      await service.create(workspaceId, adminId, { ...dto, description: 'Normas básicas' });
+
+      expect(tx.course.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { title: dto.title, description: 'Normas básicas', workspaceId },
+        }),
+      );
+    });
+
     it('no expone el workspace del curso en la respuesta', async () => {
       const response = await service.create(workspaceId, adminId, dto);
 
@@ -396,6 +418,289 @@ describe('CoursesService', () => {
       tenantPrisma.$transaction.mockRejectedValue(error);
 
       await expect(service.create(workspaceId, adminId, dto)).rejects.toBe(error);
+    });
+  });
+
+  describe('edición', () => {
+    const instructorId = '3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70';
+    const updatedAt = new Date('2026-11-01T17:30:00Z');
+    const draft = { id: 'v-2', status: 'draft', passingScore: new Prisma.Decimal(70), maxAttempts: 3 };
+    const instructor = { id: instructorId, name: 'Pedro Fuentes' };
+    const readable = (overrides: object = {}) => ({
+      course: {
+        id: courseId,
+        title: 'Inducción de seguridad',
+        description: 'Normas básicas',
+        updatedAt,
+        status: 'draft',
+        instructor,
+      },
+      version: draft,
+      isEditor: true,
+      ...overrides,
+    });
+    const completeVersion = {
+      modules: [{ title: 'Introducción', resources: [{ id: 'r-1' }] }],
+      questions: [{ options: [{ isCorrect: true }, { isCorrect: false }] }],
+    };
+    const emptyVersion = { modules: [], questions: [] };
+    const detail = {
+      id: courseId,
+      name: 'Inducción de seguridad',
+      description: 'Normas básicas',
+      updatedAt,
+      status: 'draft',
+      instructor,
+    };
+
+    describe('getCourse', () => {
+      it('mapea title a name y agrega readiness para el editor', async () => {
+        courseAccess.resolveReadable.mockResolvedValue(readable());
+        tenantPrisma.courseVersion.findUniqueOrThrow.mockResolvedValue(emptyVersion);
+
+        await expect(service.getCourse(courseId, instructorId, UserRole.instructor)).resolves.toEqual({
+          ...detail,
+          readiness: {
+            ready: false,
+            missing: ['Agrega al menos un módulo', 'Agrega al menos una pregunta'],
+          },
+        });
+        expect(courseAccess.resolveReadable).toHaveBeenCalledWith(
+          courseId,
+          instructorId,
+          UserRole.instructor,
+        );
+        expect(tenantPrisma.courseVersion.findUniqueOrThrow).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { id: draft.id } }),
+        );
+      });
+
+      it('marca listo un borrador completo', async () => {
+        courseAccess.resolveReadable.mockResolvedValue(readable());
+        tenantPrisma.courseVersion.findUniqueOrThrow.mockResolvedValue(completeVersion);
+
+        const result = await service.getCourse(courseId, instructorId, UserRole.instructor);
+
+        expect(result.readiness).toEqual({ ready: true, missing: [] });
+      });
+
+      it('devuelve readiness null si el curso ya no tiene borrador', async () => {
+        courseAccess.resolveReadable.mockResolvedValue(
+          readable({ version: { ...draft, status: 'published' } }),
+        );
+
+        const result = await service.getCourse(courseId, instructorId, UserRole.instructor);
+
+        expect(result.readiness).toBeNull();
+        expect(tenantPrisma.courseVersion.findUniqueOrThrow).not.toHaveBeenCalled();
+      });
+
+      it('no incluye readiness para un colaborador', async () => {
+        courseAccess.resolveReadable.mockResolvedValue(readable({ isEditor: false }));
+
+        const result = await service.getCourse(courseId, adminId, UserRole.collaborator);
+
+        expect(result).toEqual(detail);
+        expect(result).not.toHaveProperty('readiness');
+        expect(tenantPrisma.courseVersion.findUniqueOrThrow).not.toHaveBeenCalled();
+      });
+
+      it('propaga los errores de acceso', async () => {
+        const error = new ForbiddenException('No tienes acceso a este curso');
+        courseAccess.resolveReadable.mockRejectedValue(error);
+
+        await expect(service.getCourse(courseId, adminId, UserRole.admin)).rejects.toBe(error);
+      });
+    });
+
+    describe('getEvaluation', () => {
+      it('devuelve minApprovePercentage como número desde la versión legible', async () => {
+        courseAccess.resolveReadable.mockResolvedValue(readable());
+
+        await expect(
+          service.getEvaluation(courseId, instructorId, UserRole.instructor),
+        ).resolves.toEqual({ courseId, maxAttempts: 3, minApprovePercentage: 70 });
+      });
+
+      it('devuelve maxAttempts null cuando no hay límite', async () => {
+        courseAccess.resolveReadable.mockResolvedValue(
+          readable({ version: { ...draft, passingScore: new Prisma.Decimal(62.5), maxAttempts: null } }),
+        );
+
+        await expect(
+          service.getEvaluation(courseId, adminId, UserRole.collaborator),
+        ).resolves.toEqual({ courseId, maxAttempts: null, minApprovePercentage: 62.5 });
+      });
+    });
+
+    describe('updateCourse', () => {
+      beforeEach(() => {
+        tx.course.update.mockResolvedValue({ title: 'Nuevo nombre' });
+        courseAccess.resolveReadable.mockResolvedValue(readable());
+        tenantPrisma.courseVersion.findUniqueOrThrow.mockResolvedValue(emptyVersion);
+      });
+
+      it('responde 400 si no viene ningún campo', async () => {
+        await expect(service.updateCourse(workspaceId, instructorId, courseId, {})).rejects.toThrow(
+          new BadRequestException('Envía al menos un campo para actualizar'),
+        );
+        expect(tenantPrisma.$transaction).not.toHaveBeenCalled();
+      });
+
+      it('con solo name actualiza title y no toca la versión', async () => {
+        await service.updateCourse(workspaceId, instructorId, courseId, { name: 'Nuevo nombre' });
+
+        expect(courseAccess.findDraft).not.toHaveBeenCalled();
+        expect(tx.courseVersion.update).not.toHaveBeenCalled();
+        expect(tx.course.update).toHaveBeenCalledWith({
+          where: { id: courseId },
+          data: { title: 'Nuevo nombre', description: undefined, updatedAt: expect.any(Date) },
+          select: { title: true },
+        });
+      });
+
+      it('actualiza la evaluación en el borrador', async () => {
+        courseAccess.findDraft.mockResolvedValue(draft);
+
+        await service.updateCourse(workspaceId, instructorId, courseId, {
+          passingScore: 40,
+          maxAttempts: null,
+        });
+
+        expect(courseAccess.findDraft).toHaveBeenCalledWith(workspaceId, courseId);
+        expect(tx.courseVersion.update).toHaveBeenCalledWith({
+          where: { id: draft.id },
+          data: { passingScore: 40, maxAttempts: null },
+        });
+      });
+
+      it('responde 409 si cambia la evaluación y no hay borrador', async () => {
+        const error = new ConflictException('El curso ya está publicado y no se puede editar');
+        courseAccess.findDraft.mockRejectedValue(error);
+
+        await expect(
+          service.updateCourse(workspaceId, instructorId, courseId, { passingScore: 40 }),
+        ).rejects.toBe(error);
+        expect(tenantPrisma.$transaction).not.toHaveBeenCalled();
+      });
+
+      it('responde 409 si el nombre ya existe en el workspace', async () => {
+        tx.course.update.mockRejectedValue(prismaError('P2002'));
+
+        await expect(
+          service.updateCourse(workspaceId, instructorId, courseId, { name: 'Repetido' }),
+        ).rejects.toThrow(new ConflictException('Ya existe un curso con ese título en el workspace'));
+      });
+
+      it('propaga otros errores de base de datos', async () => {
+        const error = prismaError('P2025');
+        tx.course.update.mockRejectedValue(error);
+
+        await expect(
+          service.updateCourse(workspaceId, instructorId, courseId, { name: 'Nuevo nombre' }),
+        ).rejects.toBe(error);
+      });
+
+      it('registra el evento y devuelve el curso como getCourse', async () => {
+        const result = await service.updateCourse(workspaceId, instructorId, courseId, {
+          name: 'Nuevo nombre',
+        });
+
+        expect(tx.auditEvent.create).toHaveBeenCalledWith({
+          data: {
+            workspaceId,
+            authorUserId: instructorId,
+            entityType: 'course',
+            entityId: courseId,
+            description: 'Curso "Nuevo nombre" editado',
+          },
+        });
+        expect(result).toMatchObject({ ...detail, readiness: expect.any(Object) });
+      });
+    });
+
+    describe('publish', () => {
+      const mockDraft = ({ versions = [{ id: draft.id }], hasInstructor = true } = {}) =>
+        tx.course.findUnique.mockResolvedValue({
+          title: 'Inducción de seguridad',
+          instructorId: hasInstructor ? instructorId : null,
+          versions,
+        });
+
+      beforeEach(() => {
+        tx.courseVersion.findUniqueOrThrow.mockResolvedValue(completeVersion);
+        tx.courseVersion.updateMany.mockResolvedValue({ count: 1 });
+      });
+
+      it('responde 409 si no hay borrador', async () => {
+        mockDraft({ versions: [] });
+
+        await expect(service.publish(workspaceId, instructorId, courseId)).rejects.toThrow(
+          new ConflictException('El curso ya está publicado y no se puede editar'),
+        );
+        expect(tx.courseVersion.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('responde 422 con la lista de faltantes si el curso está incompleto', async () => {
+        mockDraft();
+        tx.courseVersion.findUniqueOrThrow.mockResolvedValue({
+          modules: [{ title: 'Introducción', resources: [] }],
+          questions: [],
+        });
+
+        const error = await service.publish(workspaceId, instructorId, courseId).catch((e) => e);
+
+        expect(error).toBeInstanceOf(UnprocessableEntityException);
+        expect(error.getResponse()).toEqual({
+          message: ['El módulo "Introducción" no tiene archivo', 'Agrega al menos una pregunta'],
+          error: 'Unprocessable Entity',
+          statusCode: 422,
+        });
+        expect(tx.courseVersion.updateMany).not.toHaveBeenCalled();
+      });
+
+      it('cuenta como faltante que el curso no tenga instructor', async () => {
+        mockDraft({ hasInstructor: false });
+
+        await expect(service.publish(workspaceId, instructorId, courseId)).rejects.toBeInstanceOf(
+          UnprocessableEntityException,
+        );
+      });
+
+      it('responde 409 si otra solicitud publicó el borrador primero', async () => {
+        mockDraft();
+        tx.courseVersion.updateMany
+          .mockResolvedValueOnce({ count: 0 })
+          .mockResolvedValueOnce({ count: 0 });
+
+        await expect(service.publish(workspaceId, instructorId, courseId)).rejects.toBeInstanceOf(
+          ConflictException,
+        );
+        expect(tx.auditEvent.create).not.toHaveBeenCalled();
+      });
+
+      it('retira la versión publicada anterior, publica el borrador y registra el aviso', async () => {
+        mockDraft();
+
+        const result = await service.publish(workspaceId, instructorId, courseId);
+
+        expect(result).toEqual({ id: courseId, status: 'published', publishedAt: expect.any(Date) });
+        expect(tx.courseVersion.updateMany).toHaveBeenNthCalledWith(1, {
+          where: { courseId, status: 'published' },
+          data: { status: 'retired' },
+        });
+        expect(tx.courseVersion.updateMany).toHaveBeenNthCalledWith(2, {
+          where: { id: draft.id, status: 'draft' },
+          data: { status: 'published', publishedAt: result.publishedAt },
+        });
+        expect(tx.auditEvent.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            entityType: 'course',
+            entityId: courseId,
+            description: 'Curso "Inducción de seguridad" publicado: listo para asignar',
+          }),
+        });
+      });
     });
   });
 });
