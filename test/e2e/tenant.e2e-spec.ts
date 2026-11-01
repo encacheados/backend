@@ -289,6 +289,160 @@ describe('Multi-tenant (e2e)', () => {
     });
   });
 
+  describe('GET /api/teams', () => {
+    const teamsPath = '/api/teams';
+    const listTeams = (query: object = {}) =>
+      request(app.getHttpServer())
+        .get(teamsPath)
+        .query(query)
+        .set('Authorization', tokens.adminA)
+        .set('X-Workspace-Id', data.workspaceA);
+
+    const createTeamWithMember = async () => {
+      const { account, id: userId } = await signup();
+      await addMember(account.rut).expect(201);
+      const { body } = await request(app.getHttpServer())
+        .post(teamsPath)
+        .set('Authorization', tokens.adminA)
+        .set('X-Workspace-Id', data.workspaceA)
+        .send({ name: `Equipo ${account.name}`, membersIds: [userId] })
+        .expect(201);
+      return { account, userId, teamId: body.id as string };
+    };
+
+    const deactivate = (userId: string) =>
+      prisma.userWorkspace.update({
+        where: { userId_workspaceId: { userId, workspaceId: data.workspaceA } },
+        data: { status: 'inactive', deactivatedAt: new Date() },
+      });
+
+    const findTeam = (body: { teams: { id: string }[] }, teamId: string) =>
+      body.teams.find(({ id }) => id === teamId);
+
+    it('entrega los equipos del workspace con sus miembros', async () => {
+      const { account, userId, teamId } = await createTeamWithMember();
+
+      const { body } = await listTeams().expect(200);
+
+      expect(findTeam(body, teamId)).toEqual({
+        id: teamId,
+        name: `Equipo ${account.name}`,
+        members: [{ id: userId, name: account.name, status: 'active' }],
+      });
+    });
+
+    it('no incluye equipos de otro workspace', async () => {
+      const { body } = await listTeams().expect(200);
+
+      expect(findTeam(body, data.teamA)).toBeDefined();
+      expect(findTeam(body, data.teamB)).toBeUndefined();
+    });
+
+    it('incluye un equipo sin miembros', async () => {
+      const { body } = await listTeams().expect(200);
+
+      expect(findTeam(body, data.teamA)).toMatchObject({ members: [] });
+    });
+
+    it('sin status entrega miembros activos e inactivos', async () => {
+      const { userId, teamId } = await createTeamWithMember();
+      await deactivate(userId);
+
+      const { body } = await listTeams().expect(200);
+
+      expect(findTeam(body, teamId)).toMatchObject({
+        members: [{ id: userId, status: 'inactive' }],
+      });
+    });
+
+    it('con status=active excluye a los miembros inactivos y mantiene el equipo', async () => {
+      const { userId, teamId } = await createTeamWithMember();
+      await deactivate(userId);
+
+      const { body } = await listTeams({ status: 'active' }).expect(200);
+
+      expect(findTeam(body, teamId)).toMatchObject({ members: [] });
+    });
+
+    it('con status=inactive entrega solo a los miembros inactivos', async () => {
+      const { userId, teamId } = await createTeamWithMember();
+      const active = await createTeamWithMember();
+      await deactivate(userId);
+
+      const { body } = await listTeams({ status: 'inactive' }).expect(200);
+
+      expect(findTeam(body, teamId)).toMatchObject({
+        members: [{ id: userId, status: 'inactive' }],
+      });
+      expect(findTeam(body, active.teamId)).toMatchObject({ members: [] });
+    });
+
+    it('no incluye a quienes ya salieron del equipo', async () => {
+      const { userId, teamId } = await createTeamWithMember();
+      await prisma.teamUser.updateMany({ where: { teamId, userId }, data: { leftAt: new Date() } });
+
+      const { body } = await listTeams().expect(200);
+
+      expect(findTeam(body, teamId)).toMatchObject({ members: [] });
+    });
+
+    it('responde 200 con una lista vacía si el workspace no tiene equipos', async () => {
+      const { id: workspaceId } = await prisma.workspace.create({
+        data: {
+          name: 'Sin equipos',
+          organization: { connect: { id: (await prisma.workspace.findUniqueOrThrow({ where: { id: data.workspaceB } })).organizationId } },
+          members: { create: { userId: data.adminB, role: 'admin' } },
+        },
+      });
+
+      await request(app.getHttpServer())
+        .get(teamsPath)
+        .set('Authorization', tokens.adminB)
+        .set('X-Workspace-Id', workspaceId)
+        .expect(200, { teams: [] });
+
+      await prisma.userWorkspace.deleteMany({ where: { workspaceId } });
+      await prisma.workspace.delete({ where: { id: workspaceId } });
+    });
+
+    it.each([{ status: 'deleted' }, { status: 'ACTIVE' }, { status: '' }, { active: true }])(
+      'responde 400 con la query %j',
+      async (query) => {
+        await listTeams(query).expect(400);
+      },
+    );
+
+    it('responde 403 si el usuario es miembro pero no admin', async () => {
+      await request(app.getHttpServer())
+        .get(teamsPath)
+        .set('Authorization', tokens.collaboratorA)
+        .set('X-Workspace-Id', data.workspaceA)
+        .expect(403);
+    });
+
+    it('responde 403 si el usuario no es miembro del workspace', async () => {
+      await request(app.getHttpServer())
+        .get(teamsPath)
+        .set('Authorization', tokens.adminA)
+        .set('X-Workspace-Id', data.workspaceB)
+        .expect(403);
+    });
+
+    it('responde 400 sin X-Workspace-Id', async () => {
+      await request(app.getHttpServer())
+        .get(teamsPath)
+        .set('Authorization', tokens.adminA)
+        .expect(400);
+    });
+
+    it('responde 401 sin token', async () => {
+      await request(app.getHttpServer())
+        .get(teamsPath)
+        .set('X-Workspace-Id', data.workspaceA)
+        .expect(401);
+    });
+  });
+
   describe('GET /api/workspaces/context', () => {
     it('entrega el usuario y el workspace del header', async () => {
       const response = await request(app.getHttpServer())

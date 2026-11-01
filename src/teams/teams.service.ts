@@ -8,6 +8,7 @@ import { compliancePercentage } from '../assignments/compliance';
 import { EntityType, Prisma, UserRole, UserStatus } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
+import { ListTeamsQueryDto } from './dto/list-teams-query.dto';
 
 export interface TeamComplianceResponse {
   teamId: string;
@@ -19,6 +20,22 @@ export interface TeamCreationResponse {
   id: string,
   name: string,
   members: string[]
+}
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  status: UserStatus;
+}
+
+export interface TeamWithMembers {
+  id: string;
+  name: string;
+  members: TeamMember[];
+}
+
+export interface TeamList {
+  teams: TeamWithMembers[];
 }
 
 interface TeamRef {
@@ -34,6 +51,35 @@ interface Collaborator {
 @Injectable()
 export class TeamsService {
   constructor(@InjectTenantPrisma() private readonly tenantPrisma: TenantPrismaClient) {}
+
+  async listTeams({ status }: ListTeamsQueryDto): Promise<TeamList> {
+    const teams = await this.tenantPrisma.team.findMany({
+      select: {
+        id: true,
+        name: true,
+        members: {
+          where: { leftAt: null, membership: { status } },
+          select: {
+            membership: {
+              select: { status: true, user: { select: { id: true, name: true } } },
+            },
+          },
+          orderBy: [{ membership: { user: { name: 'asc' } } }, { userId: 'asc' }],
+        },
+      },
+      orderBy: { name: 'asc' },
+    });
+
+    return {
+      teams: teams.map(({ members, ...team }) => ({
+        ...team,
+        members: members.map(({ membership }) => ({
+          ...membership.user,
+          status: membership.status,
+        })),
+      })),
+    };
+  }
 
   async getCompliance(): Promise<TeamComplianceResponse[]> {
     const teams = await this.tenantPrisma.team.findMany({
