@@ -112,8 +112,155 @@ describe('Multi-tenant (e2e)', () => {
     });
   });
 
+  describe('GET /api/me/courses', () => {
+    const myCoursesPath = '/api/me/courses';
+    const listMyCourses = (token: string, workspaceId = data.workspaceA) =>
+      request(app.getHttpServer())
+        .get(myCoursesPath)
+        .set('Authorization', token)
+        .set('X-Workspace-Id', workspaceId);
+
+    const createMember = async (role: 'collaborator' | 'instructor') => {
+      const { account, id, token } = await signup();
+      await addMember(account.rut, role).expect(201);
+      return { id, token };
+    };
+
+    const createCourse = (
+      status: 'draft' | 'published' | 'retired',
+      instructorId?: string,
+      workspaceId = data.workspaceA,
+    ) =>
+      prisma.course.create({
+        data: {
+          title: `Curso ${randomUserData().name}`,
+          workspaceId,
+          instructorId,
+          versions: { create: { status } },
+        },
+        select: { id: true, title: true, versions: { select: { id: true } } },
+      });
+
+    const assign = (
+      userId: string,
+      courseVersionId: string,
+      status: 'pending' | 'in_progress' | 'completed' | 'expired',
+    ) =>
+      prisma.courseAssignment.create({
+        data: {
+          workspaceId: data.workspaceA,
+          teamId: data.teamA,
+          userId,
+          courseVersionId,
+          assignedBy: data.adminA,
+          status,
+        },
+      });
+
+    afterAll(async () => {
+      const inWorkspace = { workspaceId: data.workspaceA };
+      await prisma.courseAssignment.deleteMany({ where: inWorkspace });
+      await prisma.courseVersion.deleteMany({ where: { course: inWorkspace } });
+      await prisma.course.deleteMany({ where: inWorkspace });
+    });
+
+    it('entrega solo los cursos del workspace del header', async () => {
+      const instructor = await createMember('instructor');
+      await prisma.userWorkspace.create({
+        data: { userId: instructor.id, workspaceId: data.workspaceB, role: 'instructor' },
+      });
+      const courseA = await createCourse('draft', instructor.id);
+      const courseB = await createCourse('published', instructor.id, data.workspaceB);
+
+      await listMyCourses(instructor.token).expect(200, {
+        courses: [{ id: courseA.id, title: courseA.title, status: 'draft' }],
+      });
+      await listMyCourses(instructor.token, data.workspaceB).expect(200, {
+        courses: [{ id: courseB.id, title: courseB.title, status: 'published' }],
+      });
+    });
+
+    it('entrega al instructor solo los cursos donde es instructor', async () => {
+      const instructor = await createMember('instructor');
+      const other = await createMember('instructor');
+      const own = await createCourse('draft', instructor.id);
+      await createCourse('published', other.id);
+      await createCourse('published');
+
+      await listMyCourses(instructor.token).expect(200, {
+        courses: [{ id: own.id, title: own.title, status: 'draft' }],
+      });
+    });
+
+    it('no entrega al instructor los cursos que tenga asignados', async () => {
+      const instructor = await createMember('instructor');
+      const course = await createCourse('published');
+      await assign(instructor.id, course.versions[0].id, 'pending');
+
+      await listMyCourses(instructor.token).expect(200, { courses: [] });
+    });
+
+    it('entrega al colaborador solo sus cursos con asignaciones no expiradas', async () => {
+      const collaborator = await createMember('collaborator');
+      const other = await createMember('collaborator');
+      const assigned = await createCourse('published');
+      const expired = await createCourse('published');
+      const foreign = await createCourse('published');
+      await assign(collaborator.id, assigned.versions[0].id, 'completed');
+      await assign(collaborator.id, expired.versions[0].id, 'expired');
+      await assign(other.id, foreign.versions[0].id, 'pending');
+
+      await listMyCourses(collaborator.token).expect(200, {
+        courses: [{ id: assigned.id, title: assigned.title, status: 'published' }],
+      });
+    });
+
+    it('no repite un curso con varias asignaciones y conserva el que aún tiene una vigente', async () => {
+      const collaborator = await createMember('collaborator');
+      const course = await createCourse('published');
+      await assign(collaborator.id, course.versions[0].id, 'expired');
+      await assign(collaborator.id, course.versions[0].id, 'pending');
+      await assign(collaborator.id, course.versions[0].id, 'in_progress');
+
+      await listMyCourses(collaborator.token).expect(200, {
+        courses: [{ id: course.id, title: course.title, status: 'published' }],
+      });
+    });
+
+    it('no entrega al colaborador los cursos donde figura como instructor', async () => {
+      const collaborator = await createMember('collaborator');
+      await createCourse('published', collaborator.id);
+
+      await listMyCourses(collaborator.token).expect(200, { courses: [] });
+    });
+
+    it('responde 403 a un administrador', async () => {
+      await listMyCourses(tokens.adminA).expect(403);
+    });
+
+    it('responde 403 si el usuario no es miembro del workspace del header', async () => {
+      const instructor = await createMember('instructor');
+
+      await listMyCourses(instructor.token, data.workspaceB).expect(403);
+    });
+
+    it('responde 400 sin X-Workspace-Id', async () => {
+      await request(app.getHttpServer())
+        .get(myCoursesPath)
+        .set('Authorization', tokens.collaboratorA)
+        .expect(400);
+    });
+
+    it('responde 401 sin token', async () => {
+      await request(app.getHttpServer())
+        .get(myCoursesPath)
+        .set('X-Workspace-Id', data.workspaceA)
+        .expect(401);
+    });
+  });
+
   describe('POST /api/courses', () => {
-    const newCourse = () => ({ title: `Curso ${randomUserData().name}`, passingScore: 70 });
+    const newCourse =() => ({ title: `Curso ${randomUserData().name}`, passingScore: 70 });
     const createCourse = (course: object) =>
       request(app.getHttpServer())
         .post(coursesPath)

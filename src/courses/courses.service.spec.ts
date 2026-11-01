@@ -1,6 +1,6 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { Prisma } from '../generated/prisma/client';
+import { Prisma, UserRole } from '../generated/prisma/client';
 import { TENANT_PRISMA } from '../prisma/tenant-prisma';
 import { CoursesService } from './courses.service';
 
@@ -15,7 +15,7 @@ describe('CoursesService', () => {
     courseVersion: { create: jest.fn() },
     auditEvent: { createMany: jest.fn() },
   };
-  const tenantPrisma = { $transaction: jest.fn() };
+  const tenantPrisma = { $transaction: jest.fn(), course: { findMany: jest.fn() } };
 
   const courseId = '5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b';
   const adminId = '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a';
@@ -34,6 +34,60 @@ describe('CoursesService', () => {
       providers: [CoursesService, { provide: TENANT_PRISMA, useValue: tenantPrisma }],
     }).compile();
     service = moduleRef.get(CoursesService);
+  });
+
+  describe('listForMember', () => {
+    const userId = '3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70';
+
+    it('filtra por instructor a quien tiene ese rol', async () => {
+      tenantPrisma.course.findMany.mockResolvedValue([]);
+
+      await service.listForMember(userId, UserRole.instructor);
+
+      expect(tenantPrisma.course.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { instructorId: userId } }),
+      );
+    });
+
+    it('filtra por asignaciones no expiradas a quien es colaborador', async () => {
+      tenantPrisma.course.findMany.mockResolvedValue([]);
+
+      await service.listForMember(userId, UserRole.collaborator);
+
+      expect(tenantPrisma.course.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            versions: {
+              some: { assignments: { some: { userId, status: { not: 'expired' } } } },
+            },
+          },
+        }),
+      );
+    });
+
+    it('rechaza a un administrador sin consultar los cursos', async () => {
+      await expect(service.listForMember(userId, UserRole.admin)).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      expect(tenantPrisma.course.findMany).not.toHaveBeenCalled();
+    });
+
+    it('ordena por título y entrega el estado efectivo sin exponer las versiones', async () => {
+      tenantPrisma.course.findMany.mockResolvedValue([
+        {
+          id: courseId,
+          title: dto.title,
+          versions: [{ status: 'retired' }, { status: 'published' }],
+        },
+      ]);
+
+      await expect(service.listForMember(userId, UserRole.instructor)).resolves.toEqual({
+        courses: [{ id: courseId, title: dto.title, status: 'published' }],
+      });
+      expect(tenantPrisma.course.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ orderBy: { title: 'asc' } }),
+      );
+    });
   });
 
   describe('create', () => {
