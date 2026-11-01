@@ -193,9 +193,11 @@ model AuditEvent {
 model Course {
   id          String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   title       String
+  description String?
   workspaceId String @map("workspace_id") @db.Uuid
   instructorId String? @map("instructor_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, map: "fk_courses_workspace")
   instructor UserWorkspace? @relation("CourseInstructor", fields: [instructorId, workspaceId], references: [userId, workspaceId], onDelete: Restrict, map: "fk_courses_instructor")
@@ -278,12 +280,14 @@ model Question {
   id              String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   courseVersionId String @map("course_version_id") @db.Uuid
   prompt          String
+  position        Int
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   courseVersion CourseVersion @relation(fields: [courseVersionId], references: [id], onDelete: Restrict, map: "fk_questions_course_version")
 
   options QuestionOption[]
 
+  @@unique([courseVersionId, position])
   @@index([courseVersionId])
   @@map("questions")
 }
@@ -293,10 +297,12 @@ model QuestionOption {
   questionId String  @map("question_id") @db.Uuid
   content    String
   isCorrect  Boolean @default(false) @map("is_correct")
+  position   Int
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   question Question @relation(fields: [questionId], references: [id], onDelete: Restrict, map: "fk_question_options_question")
 
+  @@unique([questionId, position])
   @@unique([questionId], where: { isCorrect: true }, map: "question_options_one_correct_uq")
   @@index([questionId])
   @@map("question_options")
