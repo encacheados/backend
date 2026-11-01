@@ -2,6 +2,7 @@ import { ConflictException, ForbiddenException, NotFoundException } from '@nestj
 import { Test } from '@nestjs/testing';
 import { Prisma, UserRole } from '../generated/prisma/client';
 import { TENANT_PRISMA } from '../prisma/tenant-prisma';
+import { CourseAccessService } from './course-access.service';
 import { effectiveStatusFilter } from './course-status';
 import { CoursesService } from './courses.service';
 
@@ -18,6 +19,7 @@ describe('CoursesService', () => {
     userWorkspace: { findFirst: jest.fn() },
     auditEvent: { create: jest.fn(), createMany: jest.fn() },
   };
+  const courseAccess = { resolveReadable: jest.fn(), findDraft: jest.fn() };
   const tenantPrisma = {
     $transaction: jest.fn(),
     course: { findMany: jest.fn(), count: jest.fn() },
@@ -37,7 +39,11 @@ describe('CoursesService', () => {
     tx.course.create.mockResolvedValue(course);
     tx.courseVersion.create.mockResolvedValue({ versionNumber: 1 });
     const moduleRef = await Test.createTestingModule({
-      providers: [CoursesService, { provide: TENANT_PRISMA, useValue: tenantPrisma }],
+      providers: [
+        CoursesService,
+        { provide: TENANT_PRISMA, useValue: tenantPrisma },
+        { provide: CourseAccessService, useValue: courseAccess },
+      ],
     }).compile();
     service = moduleRef.get(CoursesService);
   });

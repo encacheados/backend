@@ -12,6 +12,8 @@ const VERSION_SELECT = {
 
 export type CourseVersionData = Prisma.CourseVersionGetPayload<{ select: typeof VERSION_SELECT }>;
 
+export const NO_DRAFT_MESSAGE = 'El curso ya está publicado y no se puede editar';
+
 export interface ReadableCourse {
   course: {
     id: string;
@@ -35,7 +37,7 @@ export class CourseAccessService {
       select: VERSION_SELECT,
     });
     if (!draft) {
-      throw new ConflictException('El curso ya está publicado y no se puede editar');
+      throw new ConflictException(NO_DRAFT_MESSAGE);
     }
     return draft;
   }

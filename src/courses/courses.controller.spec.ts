@@ -1,6 +1,7 @@
 import { Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { WorkspaceAdminGuard } from '../workspaces/workspace-admin.guard';
+import { CourseEditorGuard } from './course-editor.guard';
 import { CoursesController } from './courses.controller';
 import { CoursesService } from './courses.service';
 
@@ -19,6 +20,8 @@ describe('CoursesController', () => {
       providers: [{ provide: CoursesService, useValue: service }],
     })
       .overrideGuard(WorkspaceAdminGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(CourseEditorGuard)
       .useValue({ canActivate: () => true })
       .compile();
     controller = moduleRef.get(CoursesController);
