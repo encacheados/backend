@@ -1,13 +1,29 @@
 import { Transform } from 'class-transformer';
-import { IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
+import {
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+import { trim } from '../../common/dto/trim';
 
-const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+export const MAX_DESCRIPTION_LENGTH = 2000;
 
 export class CreateCourseDto {
   @Transform(trim)
   @IsString()
   @IsNotEmpty()
   title!: string;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(MAX_DESCRIPTION_LENGTH)
+  description?: string;
 
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
