@@ -283,7 +283,18 @@ npm run db:generate
 
 No se debe ejecutar `db:migrate` ni `db:reset` sobre las ramas compartidas de Neon. `db:migrate` se utiliza para crear migraciones durante el desarrollo local y `db:reset` elimina los datos antes de volver a aplicar todo el historial.
 
-En producción, `DATABASE_URL` y los demás secretos utilizados por la aplicación se almacenarán en el gestor de secretos del entorno de despliegue. `DIRECT_URL` se entregará únicamente al proceso encargado de aplicar las migraciones, no al servicio normal del backend.
+En producción, `DATABASE_URL` y los demás secretos de la aplicación son variables del servicio en Cloud Run. La conexión directa (`DIRECT_URL`) solo la tiene el workflow de deploy, que es el único que migra `production`. Ver [Deploy y rollback](#deploy-y-rollback).
+
+### Recuperar `development`
+
+`development` no tiene rollback automático: la restauración point-in-time de Neon solo funciona en ramas raíz, y `development` cuelga de `production`. Si una migración la rompe:
+
+1. En la consola de Neon, rama `development`: **Reset from parent**. Queda igual que `production`.
+2. Aplicar las migraciones contra `development` sin tocar el `.env`:
+
+```bash
+DIRECT_URL="<conexión directa de development>" npm run db:deploy
+```
 
 ## Variables de entorno
 
@@ -292,9 +303,11 @@ En producción, `DATABASE_URL` y los demás secretos utilizados por la aplicaci�
 | `DATABASE_URL` | Conexión con pooling utilizada por el backend | sin valor; ver `.env.example` |
 | `PORT` | Puerto del servidor (Cloud Run lo define solo) | `8080` |
 | `CORS_ORIGIN` | Orígenes del frontend permitidos, separados por coma | `http://localhost:5173` |
-| `APP_VERSION` | Versión que muestra `/api/hello` | `dev` |
+| `APP_VERSION` | Versión que muestra `/api/hello`. La define el deploy | `dev` |
+| `RESTORE_POINT` | Hora (segundos Unix) previa a las migraciones de esa revisión. La define el deploy y la lee Rollback; la app no la usa | sin valor |
 | `REQUEST_LOGGING` | `true` registra cada solicitud (método, ruta, status, duración) | apagado |
 | `DIRECT_URL` | Conexión directa utilizada por Prisma CLI y las migraciones | sin valor; ver `.env.example` |
+| `HEALTH_TOKEN` | Token que exige `GET /api/health/db` en el header `X-Health-Token`. Sin valor, el endpoint responde siempre 401 | sin valor |
 | `SEED_ADMIN_PASSWORD` | Contraseña inicial de los admins que crea `db:seed` (8 a 72 caracteres) | sin valor; obligatoria para el seed |
 | `SEED_ALLOW_REMOTE` | `true` permite correr `db:seed` contra una base que no es local | apagado |
 | `SEED_DATA_FILE` | Archivo de datos del seed | `prisma/seed-data.json` |
@@ -391,3 +404,76 @@ const archivo = path.join(__dirname, carpeta);
 ```
 
 El ID de la regla aparece en el comentario del bot y en la salida de Semgrep.
+
+## Deploy y rollback
+
+### Deploy (`cd.yml`)
+
+Cada push a `main` que pasa el CI se despliega en Cloud Run (servicio `backend`, región `southamerica-west1`):
+
+1. **Versión:** sube el patch del último tag (`vX.Y.Z`).
+2. **Imagen:** build y push a Artifact Registry (`cloud-run-source-deploy/backend/backend:vX.Y.Z`).
+3. **Migraciones:** guarda la hora actual como punto de restauración y corre `db:deploy` contra `production`.
+4. **Revisión sin tráfico:** la despliega con el tag `candidate`.
+5. **Smoke test** (`.github/scripts/smoke-test.sh`) contra la URL del `candidate`: `/api/health`, `/api/health/db` y la versión en `/api/hello`.
+6. **Tráfico:** solo si el smoke test pasa, la revisión nueva recibe el 100 %.
+7. **Release:** se crea el tag y el release en GitHub.
+
+Si falla cualquier paso, el tráfico no se mueve: producción sigue sirviendo la versión anterior y el bot avisa en el PR. Si las migraciones alcanzaron a correr, el aviso lo indica.
+
+### Revert PR o Rollback
+
+| | Revert PR (`revert-pr.yml`) | Rollback (`rollback.yml`) |
+|---|---|---|
+| Para qué | Sacar un cambio del código de `main` | Recuperar producción ya |
+| Qué hace | Crea la rama `revert/pr-N` con el revert y corre el CI | Mueve el tráfico a una versión anterior y opcionalmente restaura la base |
+| Después | Al mergearlo, se despliega una versión nueva sin el cambio | Producción queda en la versión anterior hasta el siguiente deploy |
+
+Lo normal es usar los dos: **Rollback** para que producción vuelva a funcionar en minutos y **Revert PR** para que el próximo deploy no traiga de vuelta el problema.
+
+### Cómo lanzar un rollback
+
+**Actions → Rollback → Run workflow**:
+
+- `target`: versión a la que volver (`v0.1.2`) o nombre de una revisión de Cloud Run.
+- `restore_db`: además, devuelve la base al momento previo a las migraciones que se deshacen.
+- `reason`: queda en el resumen y en las notas del release.
+
+El workflow mueve el tráfico, restaura la base si se pidió, corre el smoke test y marca los releases deshechos como `(rolled back)`.
+
+Para deshacer solo las migraciones de un deploy que falló (producción sigue en la versión anterior), usar como `target` la versión actual con `restore_db` activado.
+
+### Restaurar la base: qué hay que saber
+
+- Usa la restauración point-in-time de Neon (`.github/scripts/neon.sh`). En el plan gratis **solo llega a 6 horas atrás**. Después de eso, el rollback solo puede revertir el código y la base se corrige con una migración nueva.
+- **Se pierde lo escrito en producción después del deploy.** El estado previo queda en la rama `production_old_<fecha>` de Neon, desde donde se puede recuperar a mano. El siguiente rollback borra los respaldos viejos y deja solo el más reciente.
+- Durante la restauración, Neon corta las conexiones a `production` por unos segundos.
+- No crear ramas a partir de `production_old_*` ni restaurar `production` desde otra rama: dejan ramas que no se pueden borrar y el plan gratis permite 10.
+
+### Migraciones compatibles hacia atrás
+
+Rollback mueve primero el tráfico y después (si se pidió) restaura la base, así que la versión anterior tiene que funcionar con el schema nuevo:
+
+- Las migraciones solo **agregan**: tablas, columnas nullable o con default, índices.
+- Borrar o renombrar una columna se hace en un release posterior, cuando ningún código desplegado la usa.
+- Tampoco se quitan endpoints que el frontend desplegado todavía usa.
+
+### Imágenes guardadas
+
+Artifact Registry conserva solo las **3 imágenes más recientes** (para no salir del espacio gratis). Solo se puede hacer rollback a revisiones cuya imagen sigue guardada: en la práctica, hasta 2 versiones atrás.
+
+### Configuración
+
+Secrets y variables del environment `production` en GitHub:
+
+| Nombre | Tipo | Para qué |
+|---|---|---|
+| `GCP_SA_KEY` | Secret | Clave JSON de la service account `github-deployer` (Cloud Run Developer, Artifact Registry Writer, Service Account User) |
+| `PROD_DIRECT_URL` | Secret | Conexión directa a `production` en Neon, para las migraciones |
+| `HEALTH_TOKEN` | Secret | Mismo valor que la variable del servicio en Cloud Run |
+| `NEON_API_KEY` | Secret | API key de Neon, para restaurar la base |
+| `GCP_PROJECT_ID` | Variable | `encacheados` |
+| `NEON_PROJECT_ID` | Variable | Proyecto Trace en Neon |
+| `NEON_PROD_BRANCH_ID` | Variable | Rama `production` en Neon |
+
+Las variables de la app (`DATABASE_URL`, `JWT_SECRET`, `HEALTH_TOKEN`, `CORS_ORIGIN`) se configuran en el servicio de Cloud Run y cada deploy las conserva.

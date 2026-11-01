@@ -4,3 +4,6 @@ dist
 .docs
 *.md
 uploads
+src/generated
+*.env
+
