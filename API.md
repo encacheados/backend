@@ -121,6 +121,7 @@ La contraseña y su hash nunca se devuelven.
 | `GET` | [`/api/me/courses`](#get-apimecourses) | Token + workspace + colaborador o instructor |
 | `GET` | [`/api/workspaces/context`](#get-apiworkspacescontext) | Token + workspace |
 | `GET` | [`/api/workspaces/members`](#get-apiworkspacesmembers) | Token + workspace + admin |
+| `GET` | [`/api/workspaces/members/lookup`](#get-apiworkspacesmemberslookup) | Token + workspace + admin |
 | `POST` | [`/api/workspaces/members`](#post-apiworkspacesmembers) | Token + workspace + admin |
 | `GET` | [`/api/courses`](#get-apicourses) | Token + workspace + admin |
 | `POST` | [`/api/courses`](#post-apicourses) | Token + workspace + admin |
@@ -452,6 +453,45 @@ La lista viene ordenada por nombre. Si ningún miembro cumple los filtros, devue
 | `400` | `["skip must not be less than 0", ...]` | `skip` no es un entero mayor o igual a 0. |
 | `400` | `["take must not be greater than 100", ...]` | `take` no es un entero entre 1 y 100. |
 | `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo del workspace pero no es `admin`. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+### `GET /api/workspaces/members/lookup`
+
+Busca una cuenta por su RUT, por ejemplo para confirmar a la persona antes de agregarla con [`POST /api/workspaces/members`](#post-apiworkspacesmembers). **Requiere token, `X-Workspace-Id` y ser `admin` activo del workspace.**
+
+La búsqueda considera **todas las cuentas registradas**, no solo a los miembros del workspace. Encontrar a una persona no indica que pertenezca al workspace, y la ruta no crea ni modifica nada.
+
+**Query**
+
+| Parámetro | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `rut` | string | Sí | RUT válido. **A diferencia de otras rutas, solo se acepta en formato canónico** (`18567890-K`, sin puntos, con guion y dígito verificador en mayúscula). |
+
+```
+GET /api/workspaces/members/lookup?rut=18567890-K
+```
+
+**Respuesta `200 OK`**
+
+Devuelve el [usuario](#modelos-compartidos):
+
+```json
+{
+  "id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+  "name": "Pedro Fuentes",
+  "email": "pedro.fuentes@andes.example",
+  "rut": "18567890-K"
+}
+```
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["rut debe ser un RUT válido con formato 12345678-K"]` | `rut` falta, no está en formato canónico o el dígito verificador no corresponde. |
+| `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo del workspace pero no es `admin`. |
+| `404` | `No existe un usuario con ese rut` | Ninguna cuenta tiene ese RUT. |
 
 También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 

@@ -5,6 +5,7 @@ import { CurrentWorkspace } from '../common/tenant/current-workspace.decorator';
 import { UserResponse } from '../users/users.service';
 import { AddMemberDto } from './dto/add-member.dto';
 import { ListMembersQueryDto } from './dto/list-members-query.dto';
+import { LookupMemberQueryDto } from './dto/lookup-member-query.dto';
 import { WorkspaceAdminGuard } from './workspace-admin.guard';
 import { WorkspaceContext, WorkspaceMemberList, WorkspacesService } from './workspaces.service';
 
@@ -26,6 +27,12 @@ export class WorkspacesController {
   @UseGuards(WorkspaceAdminGuard)
   listMembers(@Query() query: ListMembersQueryDto): Promise<WorkspaceMemberList> {
     return this.workspacesService.listMembers(query);
+  }
+
+  @Get('members/lookup')
+  @UseGuards(WorkspaceAdminGuard)
+  lookupMember(@Query() { rut }: LookupMemberQueryDto): Promise<UserResponse> {
+    return this.workspacesService.lookupUserByRut(rut);
   }
 
   @Get('context')

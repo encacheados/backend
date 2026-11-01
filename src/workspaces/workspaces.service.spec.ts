@@ -308,6 +308,19 @@ describe('WorkspacesService', () => {
     });
   });
 
+  describe('lookupUserByRut', () => {
+    it('devuelve el usuario con ese rut', async () => {
+      await expect(service.lookupUserByRut(user.rut)).resolves.toEqual(user);
+      expect(usersService.findByRut).toHaveBeenCalledWith(user.rut);
+    });
+
+    it('responde 404 si no hay una cuenta con ese rut', async () => {
+      usersService.findByRut.mockResolvedValue(null);
+
+      await expect(service.lookupUserByRut(user.rut)).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
   describe('addMember', () => {
     it('busca al usuario por rut dentro de la transacción', async () => {
       tx.userWorkspace.findUnique.mockResolvedValue(null);
