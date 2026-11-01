@@ -53,6 +53,13 @@ enum AssignmentStatus {
   @@map("assignment_status")
 }
 
+enum ResourceStatus {
+  pending
+  ready
+
+  @@map("resource_status")
+}
+
 // ───────────── Organización y workspaces ─────────────
 
 model Organization {
@@ -249,6 +256,7 @@ model Resource {
   originalName String @map("original_name")
   sizeBytes    Int    @map("size_bytes")
   uploadedBy   String @map("uploaded_by") @db.Uuid
+  status       ResourceStatus @default(pending)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   module   Module @relation(fields: [moduleId], references: [id], onDelete: Restrict, map: "fk_resources_module")
