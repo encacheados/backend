@@ -1,0 +1,114 @@
+name: Revert PR
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Número del PR mergeado que se quiere revertir
+        required: true
+        type: number
+      reason:
+        description: Motivo del revert
+        required: true
+        type: string
+
+concurrency:
+  group: revert-pr-${{ inputs.pr_number }}
+
+permissions:
+  contents: read
+
+jobs:
+  revert:
+    name: Revertir PR
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PR_NUMBER: ${{ inputs.pr_number }}
+      REASON: ${{ inputs.reason }}
+      BRANCH: revert/pr-${{ inputs.pr_number }}
+    steps:
+      - name: Leer el PR
+        id: pr
+        run: |
+          gh pr view "$PR_NUMBER" --json state,baseRefName,mergeCommit,title,commits > "$RUNNER_TEMP/pr.json"
+          STATE=$(jq -r .state "$RUNNER_TEMP/pr.json")
+          if [ "$STATE" != "MERGED" ]; then
+            echo "::error::El PR #$PR_NUMBER no está mergeado (estado: $STATE)."
+            exit 1
+          fi
+          echo "base=$(jq -r .baseRefName "$RUNNER_TEMP/pr.json")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ steps.pr.outputs.base }}
+          fetch-depth: 0
+
+      - name: Crear el commit de revert
+        run: |
+          SHA=$(jq -r .mergeCommit.oid "$RUNNER_TEMP/pr.json")
+          COMMITS=$(jq '.commits | length' "$RUNNER_TEMP/pr.json")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null; then
+            echo "::error::Ya existe la rama $BRANCH. Revisen si el revert ya se hizo."
+            exit 1
+          fi
+
+          if ! git merge-base --is-ancestor "$SHA" HEAD; then
+            echo "::error::El commit $SHA no está en la rama base."
+            exit 1
+          fi
+
+          # Merge commit: se revierte contra el primer padre. Squash: es un commit normal.
+          # Rebase con varios commits: no hay un solo commit que revertir.
+          PARENTS=$(($(git rev-list --parents -n 1 "$SHA" | wc -w) - 1))
+          if [ "$PARENTS" -eq 2 ]; then
+            MAINLINE="-m 1"
+          elif [ "$COMMITS" -eq 1 ] || git log -1 --format=%s "$SHA" | grep -q "(#$PR_NUMBER)$"; then
+            MAINLINE=""
+          else
+            echo "::error::El PR se mergeó con rebase y tiene varios commits; hay que revertirlo a mano."
+            exit 1
+          fi
+
+          git checkout -b "$BRANCH"
+          if ! git revert --no-edit $MAINLINE "$SHA"; then
+            git revert --abort
+            echo "::error::El revert choca con cambios posteriores a #$PR_NUMBER; hay que hacerlo a mano."
+            exit 1
+          fi
+          git commit --amend -m "revert: Revert PR #$PR_NUMBER" -m "This reverts commit $SHA." -m "Motivo: $REASON"
+          git push origin "$BRANCH"
+          echo "SHA=$SHA" >> "$GITHUB_ENV"
+
+      - name: Abrir el PR de revert
+        env:
+          BASE: ${{ steps.pr.outputs.base }}
+        run: |
+          TITLE=$(jq -r .title "$RUNNER_TEMP/pr.json")
+          RUNS_URL="$GITHUB_SERVER_URL/$GH_REPO/actions/workflows/ci.yml?query=branch%3A${BRANCH//\//%2F}"
+          cat > "$RUNNER_TEMP/body.md" <<EOF
+          Revierte #$PR_NUMBER (commit \`${SHA:0:7}\`).
+
+          **Motivo:** $REASON
+
+          Generado por @$GITHUB_ACTOR con el workflow Revert PR. El CI se lanza a mano sobre esta rama: [ver runs]($RUNS_URL).
+          EOF
+
+          if PR_URL=$(gh pr create --base "$BASE" --head "$BRANCH" --title "Revert: $TITLE" --body-file "$RUNNER_TEMP/body.md"); then
+            echo "PR de revert: $PR_URL" >> "$GITHUB_STEP_SUMMARY"
+          else
+            # Pasa si el repo no permite que Actions cree PRs.
+            COMPARE_URL="$GITHUB_SERVER_URL/$GH_REPO/compare/$BASE...$BRANCH?expand=1"
+            echo "::warning::No se pudo abrir el PR automáticamente. Ábranlo aquí: $COMPARE_URL"
+            echo "No se pudo abrir el PR automáticamente. La rama está lista: [abrir PR]($COMPARE_URL)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          gh workflow run ci.yml --ref "$BRANCH"
