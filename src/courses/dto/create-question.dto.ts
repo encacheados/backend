@@ -12,9 +12,7 @@ import {
   registerDecorator,
 } from 'class-validator';
 import { trim } from '../../common/dto/trim';
-
-export const MIN_OPTIONS = 2;
-export const MAX_OPTIONS = 10;
+import { MAX_OPTIONS, MIN_OPTIONS } from '../course-readiness';
 
 function ExactlyOneCorrect(validationOptions?: ValidationOptions): PropertyDecorator {
   return (target: object, propertyName: string | symbol) => {
