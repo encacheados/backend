@@ -334,6 +334,8 @@ Al terminar el CI, `github-actions[bot]` publica un comentario en el PR con:
 
 - el estado de cada job,
 - los hallazgos nuevos de Semgrep, con link a la línea,
+- las vulnerabilidades HIGH o CRITICAL de Trivy y el conteo por severidad,
+- el Quality Gate de SonarQube, sus métricas y los issues principales, con link a la línea,
 - la cobertura de los tests.
 
 Hay un solo comentario por PR: en cada push se actualiza, no se crea otro. Lo arma `.github/scripts/pr-comment.js`. Si el bot falla, el CI no falla.

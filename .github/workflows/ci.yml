@@ -267,7 +267,7 @@ jobs:
   # Bot de PR: publica (o actualiza) un comentario con el resultado de los checks
   pr-comment:
     name: Comentario en el PR
-    needs: [semgrep, typecheck, test, build]
+    needs: [semgrep, trivy, typecheck, test, build, sonarqube]
     # Corre aunque algún job falle; desde release.yml (push a main) se omite
     if: ${{ always() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
@@ -293,13 +293,29 @@ jobs:
         with:
           name: coverage
           path: coverage
+      - name: Descargar reporte de Trivy
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: trivy-report
+          path: artifacts/trivy
+      - name: Descargar reportes de SonarQube
+        continue-on-error: true
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: sonarqube-reports
+          path: artifacts/sonarqube
       - name: Armar comentario
         env:
           RESULT_SEMGREP: ${{ needs.semgrep.result }}
+          RESULT_TRIVY: ${{ needs.trivy.result }}
           RESULT_TYPECHECK: ${{ needs.typecheck.result }}
           RESULT_TEST: ${{ needs.test.result }}
           RESULT_BUILD: ${{ needs.build.result }}
+          RESULT_SONARQUBE: ${{ needs.sonarqube.result }}
           SEMGREP_JSON: artifacts/semgrep/semgrep.json
+          TRIVY_JSON: artifacts/trivy/trivy-report.json
+          SONAR_DIR: artifacts/sonarqube
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node .github/scripts/pr-comment.js > comment.md
       - name: Publicar o actualizar comentario
