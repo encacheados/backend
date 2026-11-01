@@ -363,15 +363,23 @@ docker run -p 8080:8080 trace-backend
 
 ## CI y revisión de PRs
 
-El CI (`.github/workflows/ci.yml`) corre en cada PR y antes de cada release en `main`:
+El CI (`.github/workflows/ci.yml`) corre en cada PR y antes de cada release en `main`. También se puede lanzar a mano desde Actions (Run workflow):
 
 | Job | Qué revisa |
 |---|---|
 | Semgrep | Análisis estático de seguridad. En PRs solo reporta los hallazgos **nuevos** que trae el PR |
+| Trivy | Vulnerabilidades en dependencias (`package-lock.json`). Falla con hallazgos HIGH o CRITICAL. Reporte: artifact `trivy-report` |
 | Typecheck | `npm run typecheck` |
 | Tests | Tests unitarios (cobertura mínima 75 %) y los tres niveles con cobertura combinada |
 | Build | Compila y construye la imagen Docker |
+| SonarQube | Calidad de código y cobertura, con un SonarQube temporal dentro del runner (sin servidor externo). Falla si el Quality Gate no da OK. Reportes: artifact `sonarqube-reports` |
 | Comentario en el PR | El bot de PR, ver más abajo |
+
+Los scripts de Trivy y SonarQube están en `.github/scripts/`. El resumen de cada uno aparece en la página del run.
+
+### Revisión con IA
+
+`.github/workflows/ai-review.yml` revisa cada PR con Gemini (seguridad, multi-tenancy, capas de NestJS, Prisma y tests) y publica un comentario con el marcador `<!-- gemini-review -->`, que se actualiza en cada push. Necesita el secret de repositorio `GEMINI_API_KEY` (key gratis de Google AI Studio). Sin el secret, el job termina en verde con un aviso. El modelo se cambia con la variable de repositorio `GEMINI_MODEL` (por defecto `gemini-3.5-flash-lite`, disponible en la capa gratis).
 
 ### Bot de PR
 
@@ -379,6 +387,8 @@ Al terminar el CI, `github-actions[bot]` publica un comentario en el PR con:
 
 - el estado de cada job,
 - los hallazgos nuevos de Semgrep, con link a la línea,
+- las vulnerabilidades HIGH o CRITICAL de Trivy y el conteo por severidad,
+- el Quality Gate de SonarQube, sus métricas y los issues principales, con link a la línea,
 - la cobertura de los tests.
 
 Hay un solo comentario por PR: en cada push se actualiza, no se crea otro. Lo arma `.github/scripts/pr-comment.js`. Si el bot falla, el CI no falla.
