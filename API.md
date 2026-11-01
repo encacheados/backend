@@ -125,8 +125,19 @@ La contraseña y su hash nunca se devuelven.
 | `GET` | [`/api/courses`](#get-apicourses) | Token + workspace + admin |
 | `POST` | [`/api/courses`](#post-apicourses) | Token + workspace + admin |
 | `POST` | [`/api/courses/:courseId/instructor`](#post-apicoursescourseidinstructor) | Token + workspace + admin |
-| `POST` | [`/api/courses/{courseId}/modules/{moduleId}/file`](#post-apicoursescourseidmodulesmoduleidfile) | Token + workspace + admin o instructor |
-| `POST` | [`/api/courses/{courseId}/modules/{moduleId}/file/confirm`](#post-apicoursescourseidmodulesmoduleidfileconfirm) | Token + workspace + admin o instructor |
+| `GET` | [`/api/courses/{courseId}`](#get-apicoursescourseid) | Token + workspace + instructor asignado o colaborador asignado |
+| `PATCH` | [`/api/courses/{courseId}`](#patch-apicoursescourseid) | Token + workspace + instructor asignado |
+| `GET` | [`/api/courses/{courseId}/evaluation`](#get-apicoursescourseidevaluation) | Token + workspace + instructor asignado o colaborador asignado |
+| `POST` | [`/api/courses/{courseId}/publish`](#post-apicoursescourseidpublish) | Token + workspace + instructor asignado |
+| `GET` | [`/api/courses/{courseId}/modules`](#get-apicoursescourseidmodules) | Token + workspace + instructor asignado o colaborador asignado |
+| `POST` | [`/api/courses/{courseId}/modules`](#post-apicoursescourseidmodules) | Token + workspace + instructor asignado |
+| `PATCH` | [`/api/courses/{courseId}/modules/{moduleId}`](#patch-apicoursescourseidmodulesmoduleid) | Token + workspace + instructor asignado |
+| `DELETE` | [`/api/courses/{courseId}/modules/{moduleId}`](#delete-apicoursescourseidmodulesmoduleid) | Token + workspace + instructor asignado |
+| `GET` | [`/api/courses/{courseId}/questions`](#get-apicoursescourseidquestions) | Token + workspace + instructor asignado o colaborador asignado |
+| `POST` | [`/api/courses/{courseId}/questions`](#post-apicoursescourseidquestions) | Token + workspace + instructor asignado |
+| `DELETE` | [`/api/courses/{courseId}/questions/{questionId}`](#delete-apicoursescourseidquestionsquestionid) | Token + workspace + instructor asignado |
+| `POST` | [`/api/courses/{courseId}/modules/{moduleId}/file`](#post-apicoursescourseidmodulesmoduleidfile) | Token + workspace + instructor asignado |
+| `POST` | [`/api/courses/{courseId}/modules/{moduleId}/file/confirm`](#post-apicoursescourseidmodulesmoduleidfileconfirm) | Token + workspace + instructor asignado |
 | `POST` | [`/api/teams`](#post-apiteams) | Token + workspace + admin |
 | `PATCH` | [`/api/teams/assign-members`](#patch-apiteamsassign-members) | Token + workspace + admin |
 | `POST` | [`/api/assignments`](#post-apiassignments) | Token + workspace + admin |
@@ -599,12 +610,14 @@ Crea un curso en el workspace del header junto con su versión 1, vacía y en es
 | Campo | Tipo | Requerido | Reglas |
 |---|---|---|---|
 | `title` | string | Sí | No vacío. Se le quitan los espacios de los extremos. Único dentro del workspace. |
+| `description` | string | No | Hasta 2000 caracteres. Se le quitan los espacios de los extremos. El instructor la puede editar después. |
 | `passingScore` | number | Sí | Puntaje de aprobación de la versión. Entre 0 y 100, con hasta 2 decimales. |
 | `maxAttempts` | number | No | Máximo de intentos de la evaluación. Entero mayor o igual a 1. Si se omite, no hay límite. |
 
 ```json
 {
   "title": "Inducción de seguridad",
+  "description": "Normas básicas de prevención de riesgos.",
   "passingScore": 70,
   "maxAttempts": 3
 }
@@ -631,6 +644,7 @@ Crea un curso en el workspace del header junto con su versión 1, vacía y en es
 | `400` | `["title should not be empty", ...]` | `title` falta, está vacío o no es string. |
 | `400` | `["passingScore must not be greater than 100", ...]` | `passingScore` falta, no es un número (por ejemplo, `"70"`), está fuera de 0 a 100 o tiene más de 2 decimales. |
 | `400` | `["maxAttempts must not be less than 1", ...]` | `maxAttempts` no es un entero mayor o igual a 1. |
+| `400` | `["description must be shorter than or equal to 2000 characters"]` | `description` no es string o supera los 2000 caracteres. |
 | `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo pero no `admin`. |
 | `409` | `Ya existe un curso con ese título en el workspace` | Otro curso del workspace tiene el mismo título. |
 
@@ -691,6 +705,317 @@ También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 
 ---
 
+## Edición de cursos
+
+El admin crea el curso y le asigna un instructor (rutas de [cursos](#cursos)). Desde ahí, **el instructor asignado** arma el curso: edita sus datos y su evaluación, agrega módulos con su archivo y preguntas con alternativas, y lo publica cuando está listo para asignar.
+
+**Reglas**
+
+- **Quién edita:** solo el instructor asignado al curso. El `admin`, los demás instructores y los colaboradores reciben `403`.
+- **Quién lee** (`GET`): el instructor asignado y los colaboradores con una asignación vigente (no `expired`) del curso. Los colaboradores no ven `isCorrect` en las preguntas ni `readiness` en el curso. El `admin` ve los cursos con [`GET /api/courses`](#get-apicourses).
+- **Versión:** el curso tiene versiones (ver `status` en [`GET /api/courses`](#get-apicourses)). Solo se edita la versión en borrador (`draft`). Al [publicar](#post-apicoursescourseidpublish), el borrador pasa a `published` y el curso **ya no se puede editar**: cualquier escritura responde `409`.
+- **Qué versión se lee:** el instructor lee el borrador o, si no hay, la versión publicada. Un colaborador lee la versión que tiene asignada.
+- **Nombres:** estas rutas usan `name` para el curso y los módulos, como pidió el frontend. Las rutas anteriores de cursos (`GET` y `POST /api/courses`, `GET /api/me/courses`) siguen usando `title`. Es el mismo dato.
+- **Validación:** los errores de body responden `400`, igual que en el resto de la API. `422` queda para archivos no permitidos y para publicar un curso incompleto.
+
+**Errores de la sección**, además de los [errores comunes de rutas de workspace](#errores-comunes):
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Validation failed (uuid is expected)` | Un id de la ruta no es un UUID. |
+| `403` | `Solo el instructor asignado puede editar este curso` | Escrituras: el usuario no es el instructor asignado. |
+| `403` | `No tienes acceso a este curso` | Lecturas: el usuario no es el instructor asignado ni un colaborador con el curso asignado. |
+| `404` | `No existe un curso con id <courseId> en este workspace` | El curso no existe o es de otro workspace. |
+| `409` | `El curso ya está publicado y no se puede editar` | Escrituras sobre un curso que no tiene borrador. |
+
+### `GET /api/courses/{courseId}`
+
+Datos del curso, su estado y lo que falta para publicarlo.
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "id": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+  "name": "Intro to Databases",
+  "description": "Relational modeling, SQL and indexing.",
+  "updatedAt": "2026-11-01T17:30:00.000Z",
+  "status": "draft",
+  "instructor": { "id": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f", "name": "Pedro Fuentes" },
+  "readiness": {
+    "ready": false,
+    "missing": ["El módulo \"Normativa\" no tiene archivo", "Agrega al menos una pregunta"]
+  }
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `name` | string | Nombre del curso (el `title` de las otras rutas). |
+| `description` | string \| null | Descripción, o `null` si no tiene. |
+| `updatedAt` | string | Último cambio a los datos o a la evaluación del curso. |
+| `status` | string | Estado del curso, calculado como en [`GET /api/courses`](#get-apicourses). |
+| `instructor` | object \| null | Instructor asignado. |
+| `readiness` | object \| null | Solo para el instructor. `null` si el curso ya no tiene borrador. |
+| `readiness.ready` | boolean | `true` si el curso cumple los [requisitos para publicar](#post-apicoursescourseidpublish). |
+| `readiness.missing` | string[] | Lo que falta, en el orden en que se muestra. Vacío si `ready` es `true`. |
+
+**Errores:** solo los [de la sección](#edición-de-cursos), más `404` `El curso no tiene una versión disponible` si el curso solo tiene versiones retiradas.
+
+### `PATCH /api/courses/{courseId}`
+
+Edita los datos del curso y su evaluación. Queda registrado como evento de auditoría.
+
+**Body:** todos opcionales, pero debe venir al menos uno.
+
+| Campo | Tipo | Reglas |
+|---|---|---|
+| `name` | string | No vacío. Se le quitan los espacios de los extremos. Único dentro del workspace. |
+| `description` | string \| null | Hasta 2000 caracteres. `null` la borra. |
+| `passingScore` | number | Puntaje de aprobación. Entre 0 y 100, con hasta 2 decimales. |
+| `maxAttempts` | number \| null | Máximo de intentos. Entero mayor o igual a 1. `null` deja la evaluación sin límite. |
+
+```json
+{
+  "name": "Intro to Databases",
+  "description": "Relational modeling, SQL and indexing.",
+  "maxAttempts": 3,
+  "passingScore": 40
+}
+```
+
+**Respuesta `200 OK`:** el curso, igual que en [`GET /api/courses/{courseId}`](#get-apicoursescourseid).
+
+`name` y `description` se pueden cambiar aunque el curso esté publicado. `passingScore` y `maxAttempts` necesitan el borrador: si no hay, responde `409`.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Envía al menos un campo para actualizar` | El body está vacío. |
+| `400` | `["passingScore must not be greater than 100", ...]` | Algún campo no cumple sus reglas, o viene un campo extra (por ejemplo `title`). |
+| `409` | `Ya existe un curso con ese título en el workspace` | Otro curso del workspace tiene ese nombre. |
+
+También aplican los [errores de la sección](#edición-de-cursos).
+
+### `GET /api/courses/{courseId}/evaluation`
+
+Datos de la evaluación final.
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "courseId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+  "maxAttempts": 3,
+  "minApprovePercentage": 40
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `maxAttempts` | number \| null | Máximo de intentos, o `null` si no hay límite. |
+| `minApprovePercentage` | number | Puntaje de aprobación. Es el `passingScore` que se envía en el `PATCH`. |
+
+**Errores:** solo los [de la sección](#edición-de-cursos).
+
+### `POST /api/courses/{courseId}/publish`
+
+Marca el curso como **listo para asignar**: el borrador pasa a `published`. Sin body. Queda registrado como evento de auditoría, y el admin ve el curso como `published` en [`GET /api/courses`](#get-apicourses).
+
+**Requisitos** (los mismos que muestra `readiness`):
+
+- El curso tiene instructor asignado.
+- Tiene al menos un módulo, y todos tienen un archivo confirmado.
+- Tiene al menos una pregunta, y cada una tiene al menos 2 alternativas y una correcta.
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "id": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+  "status": "published",
+  "publishedAt": "2026-11-01T18:00:00.000Z"
+}
+```
+
+Desde ese momento el curso se puede asignar con [`POST /api/assignments`](#post-apiassignments) y ya no se puede editar.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `409` | `El curso ya está publicado y no se puede editar` | No hay borrador, incluso si otra solicitud lo publicó al mismo tiempo. |
+| `422` | `["El módulo \"Normativa\" no tiene archivo", ...]` | Falta algún requisito. `message` es un arreglo con todo lo que falta. |
+
+También aplican los [errores de la sección](#edición-de-cursos).
+
+### `GET /api/courses/{courseId}/modules`
+
+Módulos del curso, ordenados por `position`.
+
+**Respuesta `200 OK`**
+
+```json
+[
+  {
+    "id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+    "courseId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+    "name": "Módulo 1: Modelo relacional",
+    "position": 1,
+    "file": {
+      "name": "module-1.pdf",
+      "mimeType": "application/pdf",
+      "size": 482113,
+      "url": "https://storage.googleapis.com/..."
+    }
+  }
+]
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `position` | number | Orden del módulo. Puede tener huecos si se borraron módulos (1, 3, 4). |
+| `file` | object \| null | El [modelo `file`](#archivo-de-un-módulo), o `null` si el módulo todavía no tiene archivo confirmado. |
+
+Si no hay módulos, devuelve `[]`.
+
+**Errores:** solo los [de la sección](#edición-de-cursos).
+
+### `POST /api/courses/{courseId}/modules`
+
+Agrega un módulo al final del curso. Va en JSON, **sin archivo**: el archivo se sube después con [`POST .../file`](#archivo-de-un-módulo).
+
+**Body**
+
+| Campo | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `name` | string | Sí | No vacío, hasta 200 caracteres. Se le quitan los espacios de los extremos. |
+
+```json
+{ "name": "Módulo 1: Modelo relacional" }
+```
+
+**Respuesta `201 Created`:** el módulo, como en [`GET .../modules`](#get-apicoursescourseidmodules), con `file: null`.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["name should not be empty", ...]` | `name` falta, está vacío, es muy largo, o viene un campo extra (por ejemplo `file`). |
+| `409` | `Otro cambio ocurrió al mismo tiempo, reintenta` | Otra solicitud agregó un módulo en el mismo instante. Basta con reintentar. |
+
+También aplican los [errores de la sección](#edición-de-cursos).
+
+### `PATCH /api/courses/{courseId}/modules/{moduleId}`
+
+Renombra un módulo. Para cambiar su archivo se usa [`POST .../file`](#archivo-de-un-módulo).
+
+**Body:** `{ "name": "..." }`, con las mismas reglas que al crearlo.
+
+**Respuesta `200 OK`:** el módulo con su archivo.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["name should not be empty", ...]` | `name` no cumple sus reglas. |
+| `404` | `No existe un módulo con id <moduleId> en este curso` | El módulo no existe o no es del borrador de este curso. |
+
+También aplican los [errores de la sección](#edición-de-cursos).
+
+### `DELETE /api/courses/{courseId}/modules/{moduleId}`
+
+Borra un módulo y su archivo. Sin body. Los demás módulos mantienen su `position`.
+
+**Respuesta `204 No Content`**, sin body.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `404` | `No existe un módulo con id <moduleId> en este curso` | El módulo no existe o no es del borrador de este curso. |
+
+También aplican los [errores de la sección](#edición-de-cursos).
+
+### `GET /api/courses/{courseId}/questions`
+
+Preguntas de la evaluación final, ordenadas por `position`, con sus alternativas en orden.
+
+**Respuesta `200 OK`**
+
+```json
+[
+  {
+    "id": "8f7e6d5c-4b3a-4291-8f0e-1d2c3b4a5f6e",
+    "courseId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+    "prompt": "Which SQL clause filters grouped rows?",
+    "position": 1,
+    "options": [
+      { "id": "0a1b2c3d-...", "content": "WHERE", "isCorrect": false },
+      { "id": "1b2c3d4e-...", "content": "HAVING", "isCorrect": true },
+      { "id": "2c3d4e5f-...", "content": "ORDER BY", "isCorrect": false }
+    ]
+  }
+]
+```
+
+Para un colaborador, las alternativas vienen sin `isCorrect`: `{ "id": "...", "content": "WHERE" }`. Si no hay preguntas, devuelve `[]`.
+
+**Errores:** solo los [de la sección](#edición-de-cursos).
+
+### `POST /api/courses/{courseId}/questions`
+
+Agrega una pregunta al final de la evaluación, con sus alternativas.
+
+**Body**
+
+| Campo | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `prompt` | string | Sí | No vacío, hasta 1000 caracteres. |
+| `options` | array | Sí | Entre 2 y 10 alternativas, con **exactamente una** correcta. Se guardan en el orden enviado. |
+| `options[].content` | string | Sí | No vacío, hasta 500 caracteres. |
+| `options[].isCorrect` | boolean | Sí | `true` en la alternativa correcta. |
+
+```json
+{
+  "prompt": "Which SQL clause filters grouped rows?",
+  "options": [
+    { "content": "WHERE", "isCorrect": false },
+    { "content": "HAVING", "isCorrect": true },
+    { "content": "ORDER BY", "isCorrect": false }
+  ]
+}
+```
+
+**Respuesta `201 Created`:** la pregunta, como en [`GET .../questions`](#get-apicoursescourseidquestions), con `isCorrect`.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["options debe tener exactamente una opción correcta"]` | Ninguna o más de una alternativa tiene `isCorrect: true`. |
+| `400` | `["options must contain at least 2 elements", ...]` | Menos de 2 o más de 10 alternativas, o algún campo no cumple sus reglas. |
+| `409` | `Otro cambio ocurrió al mismo tiempo, reintenta` | Otra solicitud agregó una pregunta en el mismo instante. Basta con reintentar. |
+
+También aplican los [errores de la sección](#edición-de-cursos).
+
+### `DELETE /api/courses/{courseId}/questions/{questionId}`
+
+Borra una pregunta y sus alternativas. Sin body.
+
+**Respuesta `204 No Content`**, sin body.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `404` | `No existe una pregunta con id <questionId> en este curso` | La pregunta no existe o no es del borrador de este curso. |
+
+También aplican los [errores de la sección](#edición-de-cursos).
+
+---
+
 ## Archivo de un módulo
 
 Cada módulo tiene **un archivo** (PDF, documento, imagen o video). El archivo no pasa por el backend: el navegador lo sube directo a Cloud Storage con una URL firmada. Por eso la subida tiene tres pasos:
@@ -715,7 +1040,7 @@ Para mostrar una barra de progreso, usen `XMLHttpRequest` con `upload.onprogress
 
 **Reglas**
 
-- **Quiénes:** `admin` o `instructor` activos del workspace.
+- **Quiénes:** solo el instructor asignado al curso. Ver [edición de cursos](#edición-de-cursos).
 - **Versión del curso:** solo se puede cambiar el archivo de módulos cuya versión del curso está en borrador (`draft`).
 - **Reemplazo:** si el módulo ya tenía archivo, el anterior se borra al confirmar el nuevo. Hasta entonces el anterior sigue disponible.
 - **Header del `PUT`:** hay que enviar exactamente los `headers` que devuelve el paso 1. Si el `Content-Type` cambia, Cloud Storage responde `403`.
@@ -787,7 +1112,8 @@ Pide la subida de un archivo para el módulo.
 |---|---|---|
 | `400` | `Validation failed (uuid is expected)` | `courseId` o `moduleId` no es un UUID. |
 | `400` | `["sizeBytes must be a positive number", ...]` | Falta un campo, no tiene el tipo correcto o viene un campo extra. |
-| `403` | `Solo un administrador o instructor puede editar material` | El usuario es miembro activo pero `collaborator`. |
+| `403` | `Solo el instructor asignado puede editar este curso` | El usuario no es el instructor asignado al curso (incluye al `admin`). |
+| `404` | `No existe un curso con id <courseId> en este workspace` | El curso no existe o es de otro workspace. |
 | `404` | `No existe un módulo con id <moduleId> en este curso` | El módulo no existe, no es de ese curso o el curso es de otro workspace. |
 | `409` | `Solo se puede cambiar el material de versiones en borrador` | La versión del curso no está en `draft`. |
 | `413` | `El archivo supera el máximo de 20 MB para este tipo` | `sizeBytes` supera el máximo del tipo (20 o 200 MB). |
@@ -808,7 +1134,8 @@ Si se confirma dos veces, la segunda devuelve el archivo actual sin cambiar nada
 | Código | `message` | Cuándo |
 |---|---|---|
 | `400` | `Validation failed (uuid is expected)` | `courseId` o `moduleId` no es un UUID. |
-| `403` | `Solo un administrador o instructor puede editar material` | El usuario es miembro activo pero `collaborator`. |
+| `403` | `Solo el instructor asignado puede editar este curso` | El usuario no es el instructor asignado al curso (incluye al `admin`). |
+| `404` | `No existe un curso con id <courseId> en este workspace` | El curso no existe o es de otro workspace. |
 | `404` | `No existe un módulo con id <moduleId> en este curso` | El módulo no existe, no es de ese curso o el curso es de otro workspace. |
 | `409` | `No hay una subida pendiente para este módulo` | No se pidió una subida antes (paso 1) y el módulo no tiene archivo. |
 | `409` | `El archivo todavía no se ha subido` | Se pidió la subida pero el `PUT` no llegó a Cloud Storage. Se puede reintentar después del `PUT`. |
