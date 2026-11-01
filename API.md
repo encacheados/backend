@@ -8,6 +8,7 @@ Rutas vigentes del backend de TRACE, con lo que reciben, lo que devuelven y los 
 - **Formato:** los cuerpos se envían y se reciben en JSON (`Content-Type: application/json`).
 - **Campos extra:** el body y la query no admiten campos que no estén documentados. Si llega uno, la API responde `400` (`"property <campo> should not exist"`).
 - **CORS:** solo se aceptan los orígenes de la variable `CORS_ORIGIN` (por defecto `http://localhost:5173`).
+- **Fechas:** la API las responde en ISO 8601 y UTC (`2026-11-01T16:36:15.771Z`). Quien consume la API las convierte a la zona que quiera mostrar.
 
 ### Autenticación
 
@@ -127,6 +128,7 @@ La contraseña y su hash nunca se devuelven.
 | `GET` | [`/api/teams`](#get-apiteams) | Token + workspace + admin |
 | `POST` | [`/api/teams`](#post-apiteams) | Token + workspace + admin |
 | `PATCH` | [`/api/teams/assign-members`](#patch-apiteamsassign-members) | Token + workspace + admin |
+| `POST` | [`/api/assignments`](#post-apiassignments) | Token + workspace + admin |
 | `GET` | [`/api/dashboard/summary`](#get-apidashboardsummary) | Token + workspace + admin |
 | `GET` | [`/api/dashboard/team-compliance`](#get-apidashboardteam-compliance) | Token + workspace + admin |
 
@@ -330,7 +332,7 @@ Lista los cursos asignados al usuario autenticado en el workspace del header. **
 
 La lista viene ordenada por `dueAt` ascendente, con las asignaciones sin plazo al final. Si el usuario no tiene asignaciones, devuelve `[]`.
 
-Una persona puede tener más de una asignación de la misma versión de un curso. Cada una aparece por separado, con su propio `assignmentId` y avance.
+Una persona tiene como máximo una asignación por versión de un curso. Si tiene asignaciones de distintas versiones, cada una aparece por separado, con su propio `assignmentId` y avance.
 
 **Errores:** solo los [comunes de rutas de workspace](#errores-comunes).
 
@@ -838,6 +840,84 @@ Agrega miembros a un equipo existente. Es idempotente: se puede enviar la lista 
 | `400` | `["teamId must be a UUID"]` | `teamId` falta o no es un UUID. |
 | `404` | `No existe un equipo con id <teamId>` | El equipo no existe o pertenece a otro workspace. |
 | `409` | `Otro cambio simultáneo agregó a uno de los miembros al equipo` | Otra solicitud agregó a la misma persona al mismo tiempo. Reintentar la solicitud la deja en el estado esperado. |
+
+---
+
+## Asignaciones
+
+### `POST /api/assignments`
+
+Asigna un curso a los miembros de un equipo, sobre la versión publicada del curso. **Requiere token, `X-Workspace-Id` y ser `admin` activo del workspace.**
+
+**A quiénes se asigna:** a los colaboradores (`collaborator`) activos que hoy están en el equipo. Instructores, administradores, miembros inactivos y personas que salieron del equipo no reciben la asignación ni cuentan en la respuesta.
+
+Una persona tiene como máximo una asignación por versión de un curso. Para cada colaborador del equipo pasa lo siguiente:
+
+| Situación | Resultado |
+|---|---|
+| No tiene asignaciones del curso | Se crea la asignación en estado `pending`. |
+| Ya tiene la versión publicada, en cualquier estado y por cualquier equipo | Se omite y su asignación no cambia. Cuenta en `skippedAssignmentsCount`. |
+| Tiene una versión anterior `pending` o `in_progress` | Esa asignación pasa a `expired` y conserva su avance. Se crea la nueva, con avance 0. |
+| Tiene una versión anterior `completed` o `expired` | Esa asignación no cambia. Se crea la nueva, con avance 0. |
+
+Una asignación vencida de la versión publicada no se puede reasignar, porque esa persona ya tiene la versión. Una asignación que pasa a `expired` por una versión nueva sigue contando como no cumplida en la [regla de cumplimiento](#regla-de-cumplimiento) cuando vence su plazo.
+
+Si se crea al menos una asignación, queda registrado un evento de auditoría del curso.
+
+**Body**
+
+| Campo | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `courseId` | string (UUID) | Sí | Curso del workspace del header, con una versión publicada. |
+| `teamId` | string (UUID) | Sí | Equipo del workspace del header, con al menos un colaborador activo. |
+| `dueAt` | string | No | Plazo en ISO 8601, con zona horaria (`Z` o un offset como `-03:00`) y fecha futura. Si se omite, la asignación no tiene plazo. |
+
+```json
+{
+  "courseId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+  "teamId": "2b3c4d5e-6f70-4a1b-8c2d-3e4f5a6b7c8d",
+  "dueAt": "2026-12-01T16:36:15.771Z"
+}
+```
+
+**Respuesta `201 Created`**
+
+```json
+{
+  "courseId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+  "teamId": "2b3c4d5e-6f70-4a1b-8c2d-3e4f5a6b7c8d",
+  "dueAt": "2026-12-01T16:36:15.771Z",
+  "createdAssignmentsCount": 2,
+  "skippedAssignmentsCount": 1
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `courseId` | string (UUID) | Id del curso. |
+| `teamId` | string (UUID) | Id del equipo. |
+| `dueAt` | string \| null | Plazo de las asignaciones creadas, en UTC. `null` si no tienen plazo. |
+| `createdAssignmentsCount` | number | Asignaciones creadas en esta solicitud. |
+| `skippedAssignmentsCount` | number | Colaboradores del equipo que ya tenían la versión publicada. |
+
+Si todos los colaboradores ya tienen la versión, responde igualmente `201`, con `createdAssignmentsCount: 0`.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["courseId must be a UUID"]` | `courseId` falta o no es un UUID. |
+| `400` | `["teamId must be a UUID"]` | `teamId` falta o no es un UUID. |
+| `400` | `["dueAt must be a valid ISO 8601 date string", ...]` | `dueAt` no es una fecha ISO 8601 válida. |
+| `400` | `["dueAt debe indicar su zona horaria"]` | `dueAt` no termina en `Z` ni en un offset. |
+| `400` | `El plazo debe ser una fecha futura` | `dueAt` no es posterior al momento de la solicitud. |
+| `400` | `El equipo no tiene colaboradores activos` | Ningún miembro actual del equipo es un colaborador activo. |
+| `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo pero no `admin`. |
+| `404` | `No existe un curso con id <courseId>` | El curso no existe o pertenece a otro workspace. |
+| `404` | `No existe un equipo con id <teamId>` | El equipo no existe o pertenece a otro workspace. |
+| `409` | `El curso no tiene una versión publicada` | El curso no tiene ninguna versión en estado `published`. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 
 ---
 
