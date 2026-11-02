@@ -16,6 +16,7 @@ permissions:
 env:
   REGION: southamerica-west1
   SERVICE: backend
+  SEED_JOB: seed
 
 jobs:
   ci:
@@ -135,6 +136,18 @@ jobs:
           URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')
           echo "url=$URL" >> "$GITHUB_OUTPUT"
           echo "Producción sirve $VERSION ($REVISION) en $URL" >> "$GITHUB_STEP_SUMMARY"
+
+      # Solo cambia la imagen del Job, no ejecuta la seed. Si falla, el deploy ya está hecho.
+      - name: Actualizar la imagen del Job de seed
+        continue-on-error: true
+        run: |
+          JOB=$(gcloud run jobs list --region "$REGION" --filter="metadata.name=$SEED_JOB" --format='value(metadata.name)')
+          if [ -z "$JOB" ]; then
+            echo "::notice::No existe el Job $SEED_JOB en $REGION; se omite."
+            exit 0
+          fi
+          gcloud run jobs update "$SEED_JOB" --region "$REGION" --image "$IMAGE:$VERSION" --quiet
+          echo "Job $SEED_JOB actualizado a $VERSION" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Resumen del fallo
         if: ${{ failure() }}

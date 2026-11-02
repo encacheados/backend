@@ -15,6 +15,8 @@ ENV NODE_ENV=production
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+# Seed para correr como Cloud Run Job (node dist-seed/prisma/seed.js); la API no la usa.
+COPY --from=build /app/dist-seed ./dist-seed
 USER node
 EXPOSE 8080
 CMD ["node", "dist/main.js"]
