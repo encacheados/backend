@@ -116,7 +116,7 @@ jobs:
             --revision-suffix "$SUFFIX" \
             --tag candidate \
             --no-traffic \
-            --update-env-vars "APP_VERSION=$VERSION,RESTORE_POINT=$RESTORE_POINT" \
+            --update-env-vars "APP_VERSION=$VERSION,RESTORE_POINT=$RESTORE_POINT,STORAGE_DRIVER=gcs,GCS_BUCKET=${{ vars.GCS_BUCKET }}" \
             --quiet
 
       - name: Smoke test de la revisión nueva
