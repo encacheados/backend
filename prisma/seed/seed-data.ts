@@ -1,22 +1,34 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isEmail } from 'class-validator';
-import { isValidRut, normalizeRut } from '../../src/common/rut/rut';
+import { SeedWorkspaceContent, parseWorkspaceContent } from './seed-content-data';
+import {
+  Problems,
+  asArray,
+  asBoolean,
+  asObject,
+  asOptionalArray,
+  asText,
+  isDefined,
+  parseEmail,
+  parseRut,
+} from './seed-parse';
 
 export const DEFAULT_SEED_DATA_FILE = join(__dirname, '..', 'seed-data.json');
 
-export interface SeedAdmin {
+export interface SeedUser {
   name: string;
   email: string;
   rut: string;
 }
+
+export type SeedAdmin = SeedUser;
 
 export interface SeedWorkspaceAdmin {
   email: string;
   active: boolean;
 }
 
-export interface SeedWorkspace {
+export interface SeedWorkspace extends SeedWorkspaceContent {
   name: string;
   admins: SeedWorkspaceAdmin[];
 }
@@ -29,6 +41,8 @@ export interface SeedOrganization {
 
 export interface SeedData {
   admins: SeedAdmin[];
+  // Instructores y colaboradores. Usan una contraseña distinta a la de los admins.
+  users: SeedUser[];
   organizations: SeedOrganization[];
 }
 
@@ -51,23 +65,24 @@ export function loadSeedData(file = process.env.SEED_DATA_FILE || DEFAULT_SEED_D
 
 // Valida todo el archivo y reporta todos los errores juntos, antes de tocar la base.
 export function parseSeedData(raw: unknown): SeedData {
-  const problems: string[] = [];
+  const problems: Problems = [];
   const root = asObject(raw, 'raíz', problems);
-  const admins = asArray(root?.admins, 'admins', problems).map((admin, i) =>
-    parseAdmin(admin, `admins[${i}]`, problems),
+  const emails = new Set<string>();
+  const ruts = new Set<string>();
+
+  const admins = parsePeople(asArray(root?.admins, 'admins', problems), 'admins', emails, ruts, problems);
+  const users = parsePeople(
+    asOptionalArray(root?.users, 'users', problems),
+    'users',
+    emails,
+    ruts,
+    problems,
   );
-  const adminEmails = new Set<string>();
-  const adminRuts = new Set<string>();
-  admins.forEach((admin, i) => {
-    if (!admin) return;
-    if (adminEmails.has(admin.email)) problems.push(`admins[${i}]: email repetido ${admin.email}`);
-    if (adminRuts.has(admin.rut)) problems.push(`admins[${i}]: rut repetido ${admin.rut}`);
-    adminEmails.add(admin.email);
-    adminRuts.add(admin.rut);
-  });
+  const adminEmails = new Set(admins.map((admin) => admin.email));
+  const userEmails = new Set(users.map((user) => user.email));
 
   const organizations = asArray(root?.organizations, 'organizations', problems).map((org, i) =>
-    parseOrganization(org, `organizations[${i}]`, adminEmails, problems),
+    parseOrganization(org, `organizations[${i}]`, adminEmails, userEmails, problems),
   );
   const orgKeys = new Set<string>();
   organizations.forEach((org, i) => {
@@ -78,18 +93,35 @@ export function parseSeedData(raw: unknown): SeedData {
   });
 
   if (problems.length > 0) throw new SeedDataError(problems);
-  return {
-    admins: admins as SeedAdmin[],
-    organizations: organizations as SeedOrganization[],
-  };
+  return { admins, users, organizations: organizations as SeedOrganization[] };
 }
 
-function parseAdmin(raw: unknown, path: string, problems: string[]): SeedAdmin | undefined {
-  const admin = asObject(raw, path, problems);
-  if (!admin) return undefined;
-  const name = asText(admin.name, `${path}.name`, problems);
-  const email = parseEmail(admin.email, `${path}.email`, problems);
-  const rut = parseRut(admin.rut, `${path}.rut`, problems);
+function parsePeople(
+  list: unknown[],
+  path: string,
+  emails: Set<string>,
+  ruts: Set<string>,
+  problems: Problems,
+): SeedUser[] {
+  return list
+    .map((raw, i) => {
+      const person = parsePerson(raw, `${path}[${i}]`, problems);
+      if (!person) return undefined;
+      if (emails.has(person.email)) problems.push(`${path}[${i}]: email repetido ${person.email}`);
+      if (ruts.has(person.rut)) problems.push(`${path}[${i}]: rut repetido ${person.rut}`);
+      emails.add(person.email);
+      ruts.add(person.rut);
+      return person;
+    })
+    .filter(isDefined);
+}
+
+function parsePerson(raw: unknown, path: string, problems: Problems): SeedUser | undefined {
+  const person = asObject(raw, path, problems);
+  if (!person) return undefined;
+  const name = asText(person.name, `${path}.name`, problems);
+  const email = parseEmail(person.email, `${path}.email`, problems);
+  const rut = parseRut(person.rut, `${path}.rut`, problems);
   return name && email && rut ? { name, email, rut } : undefined;
 }
 
@@ -97,7 +129,8 @@ function parseOrganization(
   raw: unknown,
   path: string,
   adminEmails: Set<string>,
-  problems: string[],
+  userEmails: Set<string>,
+  problems: Problems,
 ): SeedOrganization | undefined {
   const org = asObject(raw, path, problems);
   if (!org) return undefined;
@@ -106,9 +139,10 @@ function parseOrganization(
 
   const workspaceNames = new Set<string>();
   const workspaces = asArray(org.workspaces, `${path}.workspaces`, problems).map((ws, i) => {
-    const workspace = parseWorkspace(ws, `${path}.workspaces[${i}]`, adminEmails, problems);
+    const wsPath = `${path}.workspaces[${i}]`;
+    const workspace = parseWorkspace(ws, wsPath, adminEmails, userEmails, problems);
     if (workspace && workspaceNames.has(workspace.name)) {
-      problems.push(`${path}.workspaces[${i}]: workspace repetido "${workspace.name}"`);
+      problems.push(`${wsPath}: workspace repetido "${workspace.name}"`);
     }
     if (workspace) workspaceNames.add(workspace.name);
     return workspace;
@@ -121,7 +155,8 @@ function parseWorkspace(
   raw: unknown,
   path: string,
   adminEmails: Set<string>,
-  problems: string[],
+  userEmails: Set<string>,
+  problems: Problems,
 ): SeedWorkspace | undefined {
   const ws = asObject(raw, path, problems);
   if (!ws) return undefined;
@@ -134,68 +169,18 @@ function parseWorkspace(
       const admin = asObject(entry, entryPath, problems);
       if (!admin) return undefined;
       const email = parseEmail(admin.email, `${entryPath}.email`, problems);
-      if (admin.active !== undefined && typeof admin.active !== 'boolean') {
-        problems.push(`${entryPath}.active: debe ser true o false`);
-      }
+      const active = asBoolean(admin.active, `${entryPath}.active`, true, problems);
       if (!email) return undefined;
       if (!adminEmails.has(email)) problems.push(`${entryPath}: ${email} no está en la lista admins`);
       if (seen.has(email)) problems.push(`${entryPath}: ${email} aparece dos veces`);
       seen.add(email);
-      return { email, active: admin.active !== false };
+      return { email, active };
     })
     .filter(isDefined);
 
   if (!admins.some((admin) => admin.active)) {
     problems.push(`${path}.admins: el workspace necesita al menos un admin activo`);
   }
-  return name ? { name, admins } : undefined;
-}
-
-function parseEmail(value: unknown, path: string, problems: string[]): string | undefined {
-  const text = asText(value, path, problems);
-  if (!text) return undefined;
-  if (text !== text.toLowerCase() || !isEmail(text)) {
-    problems.push(`${path}: "${text}" no es un email válido en minúsculas`);
-    return undefined;
-  }
-  return text;
-}
-
-function parseRut(value: unknown, path: string, problems: string[]): string | undefined {
-  const text = asText(value, path, problems);
-  if (!text) return undefined;
-  const rut = normalizeRut(text);
-  if (!isValidRut(rut)) {
-    problems.push(`${path}: "${text}" no es un RUT válido`);
-    return undefined;
-  }
-  return rut;
-}
-
-function asText(value: unknown, path: string, problems: string[]): string | undefined {
-  if (typeof value !== 'string' || value.trim() === '') {
-    problems.push(`${path}: debe ser un texto no vacío`);
-    return undefined;
-  }
-  return value.trim();
-}
-
-function asObject(value: unknown, path: string, problems: string[]): Record<string, unknown> | undefined {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    problems.push(`${path}: debe ser un objeto`);
-    return undefined;
-  }
-  return value as Record<string, unknown>;
-}
-
-function asArray(value: unknown, path: string, problems: string[]): unknown[] {
-  if (!Array.isArray(value) || value.length === 0) {
-    problems.push(`${path}: debe ser una lista con al menos un elemento`);
-    return [];
-  }
-  return value;
-}
-
-function isDefined<T>(value: T | undefined): value is T {
-  return value !== undefined;
+  const content = parseWorkspaceContent(ws, path, userEmails, problems);
+  return name ? { name, admins, ...content } : undefined;
 }

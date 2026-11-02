@@ -1,19 +1,16 @@
 import {
   EntityType,
   Prisma,
-  PrismaClient,
   UserRole,
   UserStatus,
 } from '../../src/generated/prisma/client';
 import {
-  SeedAdmin,
   SeedData,
   SeedOrganization,
+  SeedUser,
   SeedWorkspace,
   SeedWorkspaceAdmin,
 } from './seed-data';
-
-type Tx = Prisma.TransactionClient;
 
 export interface SeedSummary {
   created: string[];
@@ -30,68 +27,73 @@ export class SeedConflictError extends Error {
 
 const AUDIT_SUFFIX = '(seed de plataforma)';
 
-// Crea o actualiza organizaciones, workspaces y admins. Se puede correr varias veces:
-// solo escribe lo que falta o cambió. Todo va en una transacción.
-export async function seedPlatform(
-  prisma: PrismaClient,
-  data: SeedData,
-  passHash: string,
-): Promise<SeedSummary> {
-  const summary: SeedSummary = { created: [], updated: [], unchanged: [] };
+export type Tx = Prisma.TransactionClient;
 
-  await prisma.$transaction(
-    async (tx) => {
-      const userIds = new Map<string, string>();
-      for (const admin of data.admins) {
-        userIds.set(admin.email, await upsertAdminUser(tx, admin, passHash, summary));
-      }
-
-      for (const org of data.organizations) {
-        const organizationId = await findOrCreateOrganization(tx, org, summary);
-        for (const workspace of org.workspaces) {
-          await seedWorkspace(tx, organizationId, workspace, userIds, summary);
-        }
-      }
-    },
-    { timeout: 30_000 },
-  );
-
-  return summary;
+export interface PlatformIds {
+  userIds: Map<string, string>;
+  workspaceIds: Map<SeedWorkspace, string>;
 }
 
-async function upsertAdminUser(
+export function emptySummary(): SeedSummary {
+  return { created: [], updated: [], unchanged: [] };
+}
+
+// Crea o actualiza organizaciones, workspaces y admins. Se puede correr varias veces:
+// solo escribe lo que falta o cambió.
+export async function seedPlatform(
   tx: Tx,
-  admin: SeedAdmin,
+  data: SeedData,
+  passHash: string,
+  summary: SeedSummary,
+): Promise<PlatformIds> {
+  const userIds = new Map<string, string>();
+  for (const admin of data.admins) {
+    userIds.set(admin.email, await upsertUser(tx, admin, passHash, summary));
+  }
+
+  const workspaceIds = new Map<SeedWorkspace, string>();
+  for (const org of data.organizations) {
+    const organizationId = await findOrCreateOrganization(tx, org, summary);
+    for (const workspace of org.workspaces) {
+      workspaceIds.set(workspace, await seedWorkspace(tx, organizationId, workspace, userIds, summary));
+    }
+  }
+  return { userIds, workspaceIds };
+}
+
+export async function upsertUser(
+  tx: Tx,
+  user: SeedUser,
   passHash: string,
   summary: SeedSummary,
 ): Promise<string> {
   const existing = await tx.user.findUnique({
-    where: { email: admin.email },
+    where: { email: user.email },
     select: { id: true, rut: true },
   });
   if (existing) {
-    if (existing.rut !== admin.rut) {
+    if (existing.rut !== user.rut) {
       throw new SeedConflictError(
-        `El usuario ${admin.email} ya existe con otro RUT (${existing.rut}); el archivo dice ${admin.rut}`,
+        `El usuario ${user.email} ya existe con otro RUT (${existing.rut}); el archivo dice ${user.rut}`,
       );
     }
-    summary.unchanged.push(`Usuario ${admin.email} (se mantiene su contraseña)`);
+    summary.unchanged.push(`Usuario ${user.email} (se mantiene su contraseña)`);
     return existing.id;
   }
 
-  const rutOwner = await tx.user.findUnique({ where: { rut: admin.rut }, select: { email: true } });
+  const rutOwner = await tx.user.findUnique({ where: { rut: user.rut }, select: { email: true } });
   if (rutOwner) {
     throw new SeedConflictError(
-      `El RUT ${admin.rut} ya pertenece a ${rutOwner.email}; el archivo lo asigna a ${admin.email}`,
+      `El RUT ${user.rut} ya pertenece a ${rutOwner.email}; el archivo lo asigna a ${user.email}`,
     );
   }
 
-  const user = await tx.user.create({
-    data: { name: admin.name, email: admin.email, rut: admin.rut, passHash },
+  const created = await tx.user.create({
+    data: { name: user.name, email: user.email, rut: user.rut, passHash },
     select: { id: true },
   });
-  summary.created.push(`Usuario ${admin.email}`);
-  return user.id;
+  summary.created.push(`Usuario ${user.email}`);
+  return created.id;
 }
 
 async function findOrCreateOrganization(
@@ -120,7 +122,7 @@ interface MembershipChange {
   description: string;
 }
 
-interface AuditEntry {
+export interface AuditEntry {
   entityType: EntityType;
   entityId: string;
   description: string;
@@ -132,7 +134,7 @@ async function seedWorkspace(
   workspace: SeedWorkspace,
   userIds: Map<string, string>,
   summary: SeedSummary,
-): Promise<void> {
+): Promise<string> {
   const { id: workspaceId, created } = await findOrCreateWorkspace(
     tx,
     organizationId,
@@ -148,6 +150,7 @@ async function seedWorkspace(
   }
 
   await recordAudits(tx, workspaceId, firstActiveAdminId(workspace, userIds), audits);
+  return workspaceId;
 }
 
 async function findOrCreateWorkspace(
@@ -207,12 +210,12 @@ async function syncAdminMembership(
 }
 
 // El autor debe ser miembro del workspace; la validación asegura que hay al menos un admin activo.
-function firstActiveAdminId(workspace: SeedWorkspace, userIds: Map<string, string>): string {
+export function firstActiveAdminId(workspace: SeedWorkspace, userIds: Map<string, string>): string {
   const author = workspace.admins.find((admin) => admin.active)!;
   return userIds.get(author.email)!;
 }
 
-async function recordAudits(
+export async function recordAudits(
   tx: Tx,
   workspaceId: string,
   authorUserId: string,
