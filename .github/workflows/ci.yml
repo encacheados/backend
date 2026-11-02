@@ -140,10 +140,19 @@ jobs:
         run: npm run db:deploy
       - name: Correr tests unitarios (cobertura mínima 75 %)
         run: npm run test:cov
-      # Corre los tres niveles juntos; incluye integración y e2e. Sin umbral: solo reporta.
+      # Corre los tres niveles juntos. Sin umbral: solo reporta.
+      # En PRs a dev omite los e2e; en PRs a main y en el CD corre todo.
       - name: Correr todos los niveles con cobertura combinada
         if: ${{ !cancelled() }}
-        run: npm run test:cov:all
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$BASE_REF" != "main" ]; then
+            npm run test:cov:all -- --testPathIgnorePatterns '\.e2e-spec\.ts$'
+          else
+            npm run test:cov:all
+          fi
       - name: Publicar resumen de cobertura
         if: ${{ !cancelled() }}
         run: node .github/scripts/coverage-summary.js >> "$GITHUB_STEP_SUMMARY"

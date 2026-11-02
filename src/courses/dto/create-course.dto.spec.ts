@@ -42,6 +42,30 @@ describe('CreateCourseDto', () => {
     });
   });
 
+  describe('description', () => {
+    it('es opcional', () => {
+      const { dto, errors } = validate(body);
+
+      expect(errors).toHaveLength(0);
+      expect(dto.description).toBeUndefined();
+    });
+
+    it('quita los espacios de los extremos', () => {
+      const { dto, errors } = validate({ ...body, description: '  Normas de seguridad  ' });
+
+      expect(errors).toHaveLength(0);
+      expect(dto.description).toBe('Normas de seguridad');
+    });
+
+    it('acepta 2000 caracteres', () => {
+      expect(validate({ ...body, description: 'a'.repeat(2000) }).errors).toHaveLength(0);
+    });
+
+    it.each(['a'.repeat(2001), 42])('rechaza %p', (description) => {
+      expect(invalidProperties({ ...body, description })).toEqual(['description']);
+    });
+  });
+
   describe('maxAttempts', () => {
     it.each([1, 3])('acepta %d', (maxAttempts) => {
       const { dto, errors } = validate({ ...body, maxAttempts });
