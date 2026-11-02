@@ -221,6 +221,7 @@ docker compose down -v # detiene el contenedor y BORRA el volumen pgdata
 | `npm run db:deploy` | `prisma migrate deploy`: solo aplica las migraciones pendientes. Es el comando de CI y producción |
 | `npm run db:studio` | Abre Prisma Studio |
 | `npm run db:seed` | Crea los datos demo: empresas, workspaces, usuarios, equipos, cursos y asignaciones. Ver [Seed de datos demo](#seed-de-datos-demo) |
+| `npm run db:seed:prod` | Corre la seed ya compilada (`dist-seed/`, la genera `npm run build`). Es lo que ejecuta el Job de Cloud Run |
 
 > `migrate dev` y `migrate reset` son **solo para desarrollo local**: pueden borrar datos. En staging y producción se usa únicamente `db:deploy`.
 
@@ -246,8 +247,57 @@ Las asignaciones tienen los cuatro estados, avance por módulo e intentos de eva
 
 ### Correrlo en producción
 
-1. Anotar la hora en UTC antes de correrlo (`date -u +%Y-%m-%dT%H:%M:%SZ`). Es el punto para deshacerlo con la restauración point-in-time de Neon, dentro de la ventana de 6 h.
-2. Con la conexión directa de la rama `production` (consola de Neon) y credenciales de GCP con acceso al bucket (`gcloud auth application-default login`):
+La imagen del backend trae la seed compilada (`dist-seed/`), y en producción se corre como el Cloud Run Job `seed`. El Job usa la misma imagen que la API: después de cada deploy, `cd.yml` le actualiza la imagen, pero **no lo ejecuta**.
+
+#### Crear el Job (una sola vez)
+
+Desde Cloud Shell, después de un deploy que ya incluya la seed:
+
+```bash
+REGION=southamerica-west1
+gcloud services enable secretmanager.googleapis.com
+
+# Imagen y service account con que corre la API (vacío = SA de Compute por defecto)
+IMAGE=$(gcloud run services describe backend --region $REGION --format='value(spec.template.spec.containers[0].image)')
+RUN_SA=$(gcloud run services describe backend --region $REGION --format='value(spec.template.spec.serviceAccountName)')
+[ -z "$RUN_SA" ] && RUN_SA="$(gcloud projects describe $(gcloud config get-value project) --format='value(projectNumber)')-compute@developer.gserviceaccount.com"
+
+# Secrets: el espacio inicial evita que los valores queden en el historial
+ printf '%s' '<conexión directa de production>' | gcloud secrets create seed-direct-url --data-file=-
+ printf '%s' '<contraseña admins>' | gcloud secrets create seed-admin-password --data-file=-
+ printf '%s' '<contraseña usuarios>' | gcloud secrets create seed-user-password --data-file=-
+for SECRET in seed-direct-url seed-admin-password seed-user-password; do
+  gcloud secrets add-iam-policy-binding $SECRET \
+    --member="serviceAccount:$RUN_SA" --role=roles/secretmanager.secretAccessor
+done
+
+gcloud run jobs create seed --region $REGION --image "$IMAGE" --service-account "$RUN_SA" \
+  --command node --args dist-seed/prisma/seed.js --max-retries 0 --task-timeout 10m \
+  --set-env-vars NODE_ENV=seed,STORAGE_DRIVER=gcs,GCS_BUCKET=encacheados-trace-resource,SEED_ALLOW_REMOTE=true,SEED_CONFIRM_HOST=<host de la conexión directa> \
+  --set-secrets DIRECT_URL=seed-direct-url:latest,SEED_ADMIN_PASSWORD=seed-admin-password:latest,SEED_USER_PASSWORD=seed-user-password:latest
+```
+
+- El nombre del Job tiene que ser `seed`, porque así lo busca el CD.
+- `NODE_ENV=seed` reemplaza el `production` de la imagen, que la seed rechaza. `SEED_CONFIRM_HOST` es el host de la conexión directa, sin `-pooler`.
+- La service account de la API ya puede escribir en el bucket. Solo le falta el acceso a los secrets.
+- Secret Manager cabe en la capa gratuita con tres secrets.
+
+#### Ejecutarlo
+
+1. Anotar la hora en UTC (`date -u +%Y-%m-%dT%H:%M:%SZ`). Es el punto para deshacerlo con la restauración point-in-time de Neon, dentro de la ventana de 6 h.
+2. **Cloud Run → Jobs → seed → Ejecutar**, o `gcloud run jobs execute seed --region southamerica-west1 --wait`.
+3. En los logs de la ejecución aparece el resumen (**Creado**, **Sin cambios**). Si falló, el mensaje dice por qué y no se guardó nada.
+4. Probar con login de un admin (`/dashboard/summary`, `/teams`, `/courses`) y de un colaborador (`/me/assignments`, `/me/courses`).
+
+Se puede volver a ejecutar: solo crea lo que falta. Para cambiar una contraseña o la conexión, agregar una versión nueva del secret (`gcloud secrets versions add <secret> --data-file=-`).
+
+#### Deshacerlo
+
+Restaurar `production` a la hora anotada: en la consola de Neon (**Restore**) o con `NEON_API_KEY=... NEON_PROJECT_ID=... NEON_BRANCH_ID=... .github/scripts/neon.sh restore <hora>`. Se pierde todo lo escrito después de esa hora. Los PDF quedan en el bucket bajo `workspaces/<id>/resources/`.
+
+#### Sin el Job
+
+También se puede correr desde Cloud Shell o desde una máquina con el código, Node 22 y credenciales de GCP con acceso al bucket (`gcloud auth application-default login`):
 
 ```bash
 DIRECT_URL="<conexión directa de production>" \
@@ -256,10 +306,6 @@ STORAGE_DRIVER=gcs GCS_BUCKET=encacheados-trace-resource \
 SEED_ADMIN_PASSWORD='<contraseña admins>' SEED_USER_PASSWORD='<contraseña usuarios>' \
 npm run db:seed
 ```
-
-3. Probar con login de un admin (`/dashboard/summary`, `/teams`, `/courses`) y de un colaborador (`/me/assignments`, `/me/courses`).
-
-Para deshacerlo, restaurar `production` a la hora anotada: en la consola de Neon (**Restore**) o con `NEON_API_KEY=... NEON_PROJECT_ID=... NEON_BRANCH_ID=... .github/scripts/neon.sh restore <hora>`. Se pierde todo lo escrito después de esa hora. Los PDF quedan en el bucket bajo `workspaces/<id>/resources/`.
 
 ## Base de datos compartida en Neon
 
@@ -380,6 +426,18 @@ docker build -t trace-backend .
 docker run -p 8080:8080 trace-backend
 ```
 
+La imagen también trae la seed compilada. Para probarla contra la base local (`host.docker.internal` apunta a tu máquina):
+
+```bash
+docker run --rm --add-host=host.docker.internal:host-gateway -e NODE_ENV=seed \
+  -e DIRECT_URL=postgresql://trace:trace@host.docker.internal:5432/trace \
+  -e SEED_ALLOW_REMOTE=true -e SEED_CONFIRM_HOST=host.docker.internal \
+  -e SEED_ADMIN_PASSWORD=demo12345 -e SEED_USER_PASSWORD=demo12345 \
+  trace-backend node dist-seed/prisma/seed.js
+```
+
+Sirve para comprobar que la imagen corre la seed. Los PDF quedan dentro del contenedor y se pierden al terminar, así que las descargas no funcionan en local; para datos locales completos usa `npm run db:seed`.
+
 ## CI y revisión de PRs
 
 El CI (`.github/workflows/ci.yml`) corre en cada PR y antes de cada release en `main`. También se puede lanzar a mano desde Actions (Run workflow):
@@ -446,7 +504,8 @@ Cada push a `main` que pasa el CI se despliega en Cloud Run (servicio `backend`,
 4. **Revisión sin tráfico:** la despliega con el tag `candidate`.
 5. **Smoke test** (`.github/scripts/smoke-test.sh`) contra la URL del `candidate`: `/api/health`, `/api/health/db` y la versión en `/api/hello`.
 6. **Tráfico:** solo si el smoke test pasa, la revisión nueva recibe el 100 %.
-7. **Release:** se crea el tag y el release en GitHub.
+7. **Job de seed:** si existe el Job `seed`, le cambia la imagen a la versión recién desplegada. No lo ejecuta, y si este paso falla el deploy igual queda hecho. Ver [Correrlo en producción](#correrlo-en-producción).
+8. **Release:** se crea el tag y el release en GitHub.
 
 Si falla cualquier paso, el tráfico no se mueve: producción sigue sirviendo la versión anterior y el bot avisa en el PR. Si las migraciones alcanzaron a correr, el aviso lo indica.
 
