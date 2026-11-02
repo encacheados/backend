@@ -27,7 +27,7 @@ npm install        # instala dependencias y genera package-lock.json: súbanlo a
 cp .env.example .env
 npm run db:up      # levanta PostgreSQL en Docker
 npm run db:migrate # aplica las migraciones y genera el cliente de Prisma
-SEED_ADMIN_PASSWORD='demo12345' npm run db:seed   # crea las empresas demo y sus admins
+SEED_ADMIN_PASSWORD='demo12345' SEED_USER_PASSWORD='demo12345' npm run db:seed   # datos demo
 npm run start:dev  # http://localhost:8080/api/hello
 npm test
 ```
@@ -220,9 +220,46 @@ docker compose down -v # detiene el contenedor y BORRA el volumen pgdata
 | `npm run db:reset` | Borra la base local y reaplica todas las migraciones |
 | `npm run db:deploy` | `prisma migrate deploy`: solo aplica las migraciones pendientes. Es el comando de CI y producción |
 | `npm run db:studio` | Abre Prisma Studio |
-| `npm run db:seed` | Crea o actualiza organizaciones, workspaces y sus admins. Ver [Seed de plataforma](#seed-de-plataforma-workspaces-y-admins) |
+| `npm run db:seed` | Crea los datos demo: empresas, workspaces, usuarios, equipos, cursos y asignaciones. Ver [Seed de datos demo](#seed-de-datos-demo) |
 
 > `migrate dev` y `migrate reset` son **solo para desarrollo local**: pueden borrar datos. En staging y producción se usa únicamente `db:deploy`.
+
+## Seed de datos demo
+
+`npm run db:seed` lee [`prisma/seed-data.json`](prisma/seed-data.json) y crea datos para probar todas las rutas de [API.md](API.md):
+
+| Workspace | Qué trae |
+|---|---|
+| `Andes - Obras` | 2 instructores, 8 colaboradores (uno inactivo), 3 equipos (uno vacío y uno con alguien que salió), un curso con versión retirada y publicada, uno publicado con borrador nuevo y dos solo en borrador |
+| `Andes - Oficina central` | 1 instructor, 4 colaboradores, 2 equipos, 2 cursos publicados, una asignación sin plazo |
+| `Pacífico - Bodega` | 1 instructor, 5 colaboradores, 2 equipos, un curso con máximo de intentos y otro publicado con borrador |
+
+Las asignaciones tienen los cuatro estados, avance por módulo e intentos de evaluación. Los plazos son **relativos al día en que se corre** el seed, así que siempre hay plazos vencidos (cumplidos a tiempo y atrasados), próximos y sin plazo. Cada módulo con archivo recibe un PDF de ejemplo, que se sube con el `STORAGE_DRIVER` configurado.
+
+**Usuarios.** Todos usan `@example.com`, por ejemplo `ana.rojas@example.com` (admin), `pedro.gonzalez@example.com` (instructor) y `jorge.fuentes@example.com` (colaborador). Los admins entran con `SEED_ADMIN_PASSWORD` y el resto con `SEED_USER_PASSWORD`.
+
+**Reglas.**
+
+- Se puede correr varias veces: solo crea lo que falta. Un curso que ya existe no se modifica, aunque haya cambiado en el archivo.
+- Valida el archivo completo antes de tocar la base y escribe todo en una transacción. Si falla, no queda nada guardado y se borran los PDF que alcanzó a subir.
+- Contra una base que no es local exige `SEED_ALLOW_REMOTE=true` y `SEED_CONFIRM_HOST` con el host de `DIRECT_URL`. Nunca corre con `NODE_ENV=production`.
+
+### Correrlo en producción
+
+1. Anotar la hora en UTC antes de correrlo (`date -u +%Y-%m-%dT%H:%M:%SZ`). Es el punto para deshacerlo con la restauración point-in-time de Neon, dentro de la ventana de 6 h.
+2. Con la conexión directa de la rama `production` (consola de Neon) y credenciales de GCP con acceso al bucket (`gcloud auth application-default login`):
+
+```bash
+DIRECT_URL="<conexión directa de production>" \
+SEED_ALLOW_REMOTE=true SEED_CONFIRM_HOST="<host de esa conexión>" \
+STORAGE_DRIVER=gcs GCS_BUCKET=encacheados-trace-resource \
+SEED_ADMIN_PASSWORD='<contraseña admins>' SEED_USER_PASSWORD='<contraseña usuarios>' \
+npm run db:seed
+```
+
+3. Probar con login de un admin (`/dashboard/summary`, `/teams`, `/courses`) y de un colaborador (`/me/assignments`, `/me/courses`).
+
+Para deshacerlo, restaurar `production` a la hora anotada: en la consola de Neon (**Restore**) o con `NEON_API_KEY=... NEON_PROJECT_ID=... NEON_BRANCH_ID=... .github/scripts/neon.sh restore <hora>`. Se pierde todo lo escrito después de esa hora. Los PDF quedan en el bucket bajo `workspaces/<id>/resources/`.
 
 ## Base de datos compartida en Neon
 
@@ -289,7 +326,9 @@ DIRECT_URL="<conexión directa de development>" npm run db:deploy
 | `DIRECT_URL` | Conexión directa utilizada por Prisma CLI y las migraciones | sin valor; ver `.env.example` |
 | `HEALTH_TOKEN` | Token que exige `GET /api/health/db` en el header `X-Health-Token`. Sin valor, el endpoint responde siempre 401 | sin valor |
 | `SEED_ADMIN_PASSWORD` | Contraseña inicial de los admins que crea `db:seed` (8 a 72 caracteres) | sin valor; obligatoria para el seed |
+| `SEED_USER_PASSWORD` | Contraseña inicial de los instructores y colaboradores que crea `db:seed` (8 a 72 caracteres) | sin valor; obligatoria si el archivo trae `users` |
 | `SEED_ALLOW_REMOTE` | `true` permite correr `db:seed` contra una base que no es local | apagado |
+| `SEED_CONFIRM_HOST` | Host de `DIRECT_URL`, repetido a mano para confirmar una base remota | sin valor |
 | `SEED_DATA_FILE` | Archivo de datos del seed | `prisma/seed-data.json` |
 | `STORAGE_DRIVER` | Dónde se guardan los archivos: `gcs` (Cloud Storage) o `local` (disco). En producción tiene que ser `gcs` | `local` |
 | `GCS_BUCKET` | Bucket de Cloud Storage. Obligatoria con `STORAGE_DRIVER=gcs` | sin valor |

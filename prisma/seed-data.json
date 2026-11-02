@@ -1,20 +1,782 @@
 {
   "admins": [
-    { "name": "Ana Rojas", "email": "ana.rojas@andes.example", "rut": "15234567-4" },
-    { "name": "Carlos Muñoz", "email": "carlos.munoz@pacifico.example", "rut": "16345678-8" },
-    { "name": "Valentina Soto", "email": "valentina.soto@consultora.example", "rut": "17456789-1" }
+    {
+      "name": "Ana Rojas",
+      "email": "ana.rojas@example.com",
+      "rut": "15234567-4"
+    },
+    {
+      "name": "Carlos Muñoz",
+      "email": "carlos.munoz@example.com",
+      "rut": "16345678-8"
+    },
+    {
+      "name": "Valentina Soto",
+      "email": "valentina.soto@example.com",
+      "rut": "17456789-1"
+    }
+  ],
+  "users": [
+    {
+      "name": "Pedro González",
+      "email": "pedro.gonzalez@example.com",
+      "rut": "18100001-5"
+    },
+    {
+      "name": "Camila Reyes",
+      "email": "camila.reyes@example.com",
+      "rut": "18107920-7"
+    },
+    {
+      "name": "Jorge Fuentes",
+      "email": "jorge.fuentes@example.com",
+      "rut": "18115839-5"
+    },
+    {
+      "name": "Daniela Contreras",
+      "email": "daniela.contreras@example.com",
+      "rut": "18123758-9"
+    },
+    {
+      "name": "Matías Silva",
+      "email": "matias.silva@example.com",
+      "rut": "18131677-2"
+    },
+    {
+      "name": "Francisca Morales",
+      "email": "francisca.morales@example.com",
+      "rut": "18139596-6"
+    },
+    {
+      "name": "Diego Castillo",
+      "email": "diego.castillo@example.com",
+      "rut": "18147515-3"
+    },
+    {
+      "name": "Javiera Pizarro",
+      "email": "javiera.pizarro@example.com",
+      "rut": "18155434-7"
+    },
+    {
+      "name": "Sofía Vargas",
+      "email": "sofia.vargas@example.com",
+      "rut": "18163353-0"
+    },
+    {
+      "name": "Felipe Herrera",
+      "email": "felipe.herrera@example.com",
+      "rut": "18171272-4"
+    },
+    {
+      "name": "Rodrigo Navarro",
+      "email": "rodrigo.navarro@example.com",
+      "rut": "18179191-8"
+    },
+    {
+      "name": "Paula Espinoza",
+      "email": "paula.espinoza@example.com",
+      "rut": "18187110-5"
+    },
+    {
+      "name": "Ignacio Tapia",
+      "email": "ignacio.tapia@example.com",
+      "rut": "18195029-3"
+    },
+    {
+      "name": "Constanza Lagos",
+      "email": "constanza.lagos@example.com",
+      "rut": "18202948-3"
+    },
+    {
+      "name": "Tomás Bravo",
+      "email": "tomas.bravo@example.com",
+      "rut": "18210867-7"
+    },
+    {
+      "name": "Marcela Ortiz",
+      "email": "marcela.ortiz@example.com",
+      "rut": "18218786-0"
+    },
+    {
+      "name": "Cristóbal Peña",
+      "email": "cristobal.pena@example.com",
+      "rut": "18226705-8"
+    },
+    {
+      "name": "Fernanda Cáceres",
+      "email": "fernanda.caceres@example.com",
+      "rut": "18234624-1"
+    },
+    {
+      "name": "Sebastián Araya",
+      "email": "sebastian.araya@example.com",
+      "rut": "18242543-5"
+    },
+    {
+      "name": "Antonia Riquelme",
+      "email": "antonia.riquelme@example.com",
+      "rut": "18250462-9"
+    },
+    {
+      "name": "Benjamín Salinas",
+      "email": "benjamin.salinas@example.com",
+      "rut": "18258381-2"
+    }
   ],
   "organizations": [
     {
       "name": "Constructora Andes Demo",
       "rut": "76543210-3",
       "workspaces": [
-        { "name": "Andes - Obras", "admins": [{ "email": "ana.rojas@andes.example" }] },
+        {
+          "name": "Andes - Obras",
+          "admins": [
+            {
+              "email": "ana.rojas@example.com"
+            }
+          ],
+          "members": [
+            {
+              "email": "pedro.gonzalez@example.com",
+              "role": "instructor"
+            },
+            {
+              "email": "camila.reyes@example.com",
+              "role": "instructor"
+            },
+            {
+              "email": "jorge.fuentes@example.com",
+              "role": "collaborator"
+            },
+            {
+              "email": "daniela.contreras@example.com",
+              "role": "collaborator"
+            },
+            {
+              "email": "matias.silva@example.com",
+              "role": "collaborator"
+            },
+            {
+              "email": "francisca.morales@example.com",
+              "role": "collaborator"
+            },
+            {
+              "email": "diego.castillo@example.com",
+              "role": "collaborator"
+            },
+            {
+              "email": "javiera.pizarro@example.com",
+              "role": "collaborator"
+            },
+            {
+              "email": "sofia.vargas@example.com",
+              "role": "collaborator"
+            },
+            {
+              "email": "felipe.herrera@example.com",
+              "role": "collaborator",
+              "active": false
+            }
+          ],
+          "teams": [
+            {
+              "name": "Cuadrilla Norte",
+              "members": [
+                "jorge.fuentes@example.com",
+                "daniela.contreras@example.com",
+                "matias.silva@example.com",
+                "francisca.morales@example.com"
+              ],
+              "formerMembers": [
+                "sofia.vargas@example.com"
+              ]
+            },
+            {
+              "name": "Cuadrilla Sur",
+              "members": [
+                "diego.castillo@example.com",
+                "javiera.pizarro@example.com",
+                "sofia.vargas@example.com"
+              ]
+            },
+            {
+              "name": "Bodega de obra"
+            }
+          ],
+          "courses": [
+            {
+              "title": "Inducción de seguridad en obra",
+              "description": "Riesgos, señalética y respuesta ante emergencias para todo el personal de obra.",
+              "instructor": "pedro.gonzalez@example.com",
+              "passingScore": 70,
+              "maxAttempts": 3,
+              "versions": [
+                {
+                  "status": "retired",
+                  "modules": [
+                    {
+                      "title": "Riesgos de la obra"
+                    },
+                    {
+                      "title": "Señalética y zonas de tránsito"
+                    }
+                  ],
+                  "questions": [
+                    {
+                      "prompt": "¿Qué color identifica las señales de prohibición?",
+                      "options": [
+                        {
+                          "content": "Rojo",
+                          "correct": true
+                        },
+                        {
+                          "content": "Verde"
+                        },
+                        {
+                          "content": "Azul"
+                        }
+                      ]
+                    },
+                    {
+                      "prompt": "¿Por dónde deben circular los peatones en la obra?",
+                      "options": [
+                        {
+                          "content": "Por donde sea más corto"
+                        },
+                        {
+                          "content": "Por las vías peatonales señalizadas",
+                          "correct": true
+                        },
+                        {
+                          "content": "Junto a la maquinaria"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "status": "published",
+                  "modules": [
+                    {
+                      "title": "Riesgos de la obra",
+                      "instructions": "Lee el documento completo antes de pasar al siguiente módulo."
+                    },
+                    {
+                      "title": "Señalética y zonas de tránsito"
+                    },
+                    {
+                      "title": "Qué hacer ante una emergencia",
+                      "instructions": "Identifica las vías de evacuación de tu frente de trabajo."
+                    }
+                  ],
+                  "questions": [
+                    {
+                      "prompt": "¿Qué color identifica las señales de prohibición?",
+                      "options": [
+                        {
+                          "content": "Rojo",
+                          "correct": true
+                        },
+                        {
+                          "content": "Verde"
+                        },
+                        {
+                          "content": "Azul"
+                        },
+                        {
+                          "content": "Amarillo"
+                        }
+                      ]
+                    },
+                    {
+                      "prompt": "¿Por dónde deben circular los peatones en la obra?",
+                      "options": [
+                        {
+                          "content": "Por donde sea más corto"
+                        },
+                        {
+                          "content": "Por las vías peatonales señalizadas",
+                          "correct": true
+                        },
+                        {
+                          "content": "Junto a la maquinaria"
+                        }
+                      ]
+                    },
+                    {
+                      "prompt": "Ante una alarma de evacuación, lo primero es:",
+                      "options": [
+                        {
+                          "content": "Terminar la tarea en curso"
+                        },
+                        {
+                          "content": "Buscar las herramientas"
+                        },
+                        {
+                          "content": "Dirigirse a la zona de seguridad",
+                          "correct": true
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "title": "Uso de equipos de protección personal",
+              "description": "Selección, uso e inspección del EPP.",
+              "instructor": "camila.reyes@example.com",
+              "passingScore": 75,
+              "versions": [
+                {
+                  "status": "published",
+                  "modules": [
+                    {
+                      "title": "Tipos de EPP y cuándo usarlos"
+                    },
+                    {
+                      "title": "Inspección y cuidado del equipo"
+                    }
+                  ],
+                  "questions": [
+                    {
+                      "prompt": "¿Cuándo se debe usar casco en la obra?",
+                      "options": [
+                        {
+                          "content": "Siempre, en todo el recinto",
+                          "correct": true
+                        },
+                        {
+                          "content": "Solo en altura"
+                        },
+                        {
+                          "content": "Solo si llueve"
+                        }
+                      ]
+                    },
+                    {
+                      "prompt": "Un arnés con costuras dañadas se debe:",
+                      "options": [
+                        {
+                          "content": "Usar con cuidado"
+                        },
+                        {
+                          "content": "Retirar y reportar",
+                          "correct": true
+                        },
+                        {
+                          "content": "Reparar con cinta"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "status": "draft",
+                  "modules": [
+                    {
+                      "title": "Tipos de EPP y cuándo usarlos"
+                    },
+                    {
+                      "title": "Inspección y cuidado del equipo"
+                    },
+                    {
+                      "title": "Protección auditiva",
+                      "instructions": "Módulo nuevo, falta subir el material.",
+                      "withFile": false
+                    }
+                  ],
+                  "questions": [
+                    {
+                      "prompt": "¿Cuándo se debe usar casco en la obra?",
+                      "options": [
+                        {
+                          "content": "Siempre, en todo el recinto",
+                          "correct": true
+                        },
+                        {
+                          "content": "Solo en altura"
+                        },
+                        {
+                          "content": "Solo si llueve"
+                        }
+                      ]
+                    },
+                    {
+                      "prompt": "Un arnés con costuras dañadas se debe:",
+                      "options": [
+                        {
+                          "content": "Usar con cuidado"
+                        },
+                        {
+                          "content": "Retirar y reportar",
+                          "correct": true
+                        },
+                        {
+                          "content": "Reparar con cinta"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "title": "Trabajo en altura",
+              "description": "Curso en preparación.",
+              "instructor": "pedro.gonzalez@example.com",
+              "versions": [
+                {
+                  "status": "draft",
+                  "modules": [
+                    {
+                      "title": "Sistemas de detención de caídas",
+                      "instructions": "Falta el material.",
+                      "withFile": false
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "title": "Primeros auxilios básicos",
+              "versions": [
+                {
+                  "status": "draft"
+                }
+              ]
+            }
+          ],
+          "assignments": [
+            {
+              "course": "Inducción de seguridad en obra",
+              "team": "Cuadrilla Norte",
+              "version": 1,
+              "assignedDaysAgo": 80,
+              "dueInDays": -65,
+              "progress": [
+                {
+                  "email": "jorge.fuentes@example.com",
+                  "status": "completed",
+                  "completedDaysAgo": 70
+                },
+                {
+                  "email": "daniela.contreras@example.com",
+                  "status": "completed",
+                  "completedDaysAgo": 60,
+                  "scores": [
+                    40,
+                    80
+                  ]
+                },
+                {
+                  "email": "matias.silva@example.com",
+                  "status": "expired",
+                  "completedModules": 1
+                }
+              ]
+            },
+            {
+              "course": "Inducción de seguridad en obra",
+              "team": "Cuadrilla Norte",
+              "assignedDaysAgo": 30,
+              "dueInDays": -5,
+              "progress": [
+                {
+                  "email": "jorge.fuentes@example.com",
+                  "status": "completed",
+                  "completedDaysAgo": 10
+                },
+                {
+                  "email": "daniela.contreras@example.com",
+                  "status": "completed",
+                  "completedDaysAgo": 2,
+                  "scores": [
+                    90
+                  ]
+                },
+                {
+                  "email": "matias.silva@example.com",
+                  "status": "in_progress",
+                  "completedModules": 2
+                }
+              ]
+            },
+            {
+              "course": "Inducción de seguridad en obra",
+              "team": "Cuadrilla Sur",
+              "assignedDaysAgo": 20,
+              "dueInDays": 10,
+              "progress": [
+                {
+                  "email": "diego.castillo@example.com",
+                  "status": "in_progress",
+                  "completedModules": 3,
+                  "scores": [
+                    55
+                  ]
+                },
+                {
+                  "email": "javiera.pizarro@example.com",
+                  "status": "completed",
+                  "completedDaysAgo": 3,
+                  "scores": [
+                    60,
+                    85
+                  ]
+                }
+              ]
+            },
+            {
+              "course": "Uso de equipos de protección personal",
+              "team": "Cuadrilla Sur",
+              "assignedDaysAgo": 40,
+              "dueInDays": -10,
+              "progress": [
+                {
+                  "email": "diego.castillo@example.com",
+                  "status": "completed",
+                  "completedDaysAgo": 15
+                },
+                {
+                  "email": "javiera.pizarro@example.com",
+                  "status": "completed",
+                  "completedDaysAgo": 12
+                },
+                {
+                  "email": "sofia.vargas@example.com",
+                  "status": "completed",
+                  "completedDaysAgo": 5,
+                  "scores": [
+                    70,
+                    95
+                  ]
+                }
+              ]
+            },
+            {
+              "course": "Uso de equipos de protección personal",
+              "team": "Cuadrilla Norte",
+              "assignedDaysAgo": 7,
+              "dueInDays": 21,
+              "progress": [
+                {
+                  "email": "jorge.fuentes@example.com",
+                  "status": "in_progress",
+                  "completedModules": 1
+                }
+              ]
+            }
+          ]
+        },
         {
           "name": "Andes - Oficina central",
           "admins": [
-            { "email": "ana.rojas@andes.example" },
-            { "email": "valentina.soto@consultora.example" }
+            {
+              "email": "ana.rojas@example.com"
+            },
+            {
+              "email": "valentina.soto@example.com"
+            }
+          ],
+          "members": [
+            {
+              "email": "rodrigo.navarro@example.com",
+              "role": "instructor"
+            },
+            {
+              "email": "paula.espinoza@example.com",
+              "role": "collaborator"
+            },
+            {
+              "email": "ignacio.tapia@example.com",
+              "role": "collaborator"
+            },
+            {
+              "email": "constanza.lagos@example.com",
+              "role": "collaborator"
+            },
+            {
+              "email": "tomas.bravo@example.com",
+              "role": "collaborator"
+            }
+          ],
+          "teams": [
+            {
+              "name": "Administración y finanzas",
+              "members": [
+                "paula.espinoza@example.com",
+                "ignacio.tapia@example.com"
+              ]
+            },
+            {
+              "name": "Recursos humanos",
+              "members": [
+                "constanza.lagos@example.com",
+                "tomas.bravo@example.com"
+              ]
+            }
+          ],
+          "courses": [
+            {
+              "title": "Protección de datos personales",
+              "description": "Tratamiento de datos de clientes y trabajadores según la Ley 21.719.",
+              "instructor": "rodrigo.navarro@example.com",
+              "passingScore": 80,
+              "versions": [
+                {
+                  "status": "published",
+                  "modules": [
+                    {
+                      "title": "Qué es un dato personal"
+                    },
+                    {
+                      "title": "Buenas prácticas en la oficina"
+                    }
+                  ],
+                  "questions": [
+                    {
+                      "prompt": "¿Cuál de estos es un dato personal?",
+                      "options": [
+                        {
+                          "content": "El nombre de la empresa"
+                        },
+                        {
+                          "content": "El horario de atención"
+                        },
+                        {
+                          "content": "El RUT de un trabajador",
+                          "correct": true
+                        }
+                      ]
+                    },
+                    {
+                      "prompt": "Si recibes un correo sospechoso pidiendo datos de clientes:",
+                      "options": [
+                        {
+                          "content": "Lo reportas sin responder",
+                          "correct": true
+                        },
+                        {
+                          "content": "Respondes con los datos"
+                        },
+                        {
+                          "content": "Lo reenvías a tus compañeros"
+                        }
+                      ]
+                    },
+                    {
+                      "prompt": "Al dejar tu puesto, la pantalla debe quedar:",
+                      "options": [
+                        {
+                          "content": "Encendida"
+                        },
+                        {
+                          "content": "Bloqueada",
+                          "correct": true
+                        },
+                        {
+                          "content": "Con el correo abierto"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "title": "Ley Karin: prevención del acoso laboral",
+              "description": "Conceptos, canales de denuncia y protocolo interno.",
+              "instructor": "rodrigo.navarro@example.com",
+              "versions": [
+                {
+                  "status": "published",
+                  "modules": [
+                    {
+                      "title": "Conceptos clave"
+                    },
+                    {
+                      "title": "Cómo denunciar",
+                      "instructions": "Revisa el protocolo interno de la empresa."
+                    }
+                  ],
+                  "questions": [
+                    {
+                      "prompt": "La Ley Karin protege frente a:",
+                      "options": [
+                        {
+                          "content": "Solo el acoso sexual"
+                        },
+                        {
+                          "content": "Solo el acoso laboral"
+                        },
+                        {
+                          "content": "Solo la violencia de terceros"
+                        },
+                        {
+                          "content": "Acoso laboral, sexual y violencia en el trabajo",
+                          "correct": true
+                        }
+                      ]
+                    },
+                    {
+                      "prompt": "Una denuncia se puede presentar:",
+                      "options": [
+                        {
+                          "content": "Ante la empresa o la Inspección del Trabajo",
+                          "correct": true
+                        },
+                        {
+                          "content": "Solo ante tribunales"
+                        },
+                        {
+                          "content": "Solo de forma anónima en redes sociales"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "assignments": [
+            {
+              "course": "Protección de datos personales",
+              "team": "Administración y finanzas",
+              "assignedDaysAgo": 25,
+              "dueInDays": -3,
+              "progress": [
+                {
+                  "email": "paula.espinoza@example.com",
+                  "status": "completed",
+                  "completedDaysAgo": 6
+                },
+                {
+                  "email": "ignacio.tapia@example.com",
+                  "status": "in_progress",
+                  "completedModules": 1
+                }
+              ]
+            },
+            {
+              "course": "Ley Karin: prevención del acoso laboral",
+              "team": "Recursos humanos",
+              "assignedDaysAgo": 15,
+              "dueInDays": 15,
+              "progress": [
+                {
+                  "email": "constanza.lagos@example.com",
+                  "status": "completed",
+                  "completedDaysAgo": 2
+                }
+              ]
+            },
+            {
+              "course": "Ley Karin: prevención del acoso laboral",
+              "team": "Administración y finanzas",
+              "assignedDaysAgo": 5,
+              "dueInDays": null
+            }
           ]
         }
       ]
@@ -26,8 +788,219 @@
         {
           "name": "Pacífico - Bodega",
           "admins": [
-            { "email": "carlos.munoz@pacifico.example" },
-            { "email": "valentina.soto@consultora.example" }
+            {
+              "email": "carlos.munoz@example.com"
+            },
+            {
+              "email": "valentina.soto@example.com"
+            }
+          ],
+          "members": [
+            {
+              "email": "marcela.ortiz@example.com",
+              "role": "instructor"
+            },
+            {
+              "email": "cristobal.pena@example.com",
+              "role": "collaborator"
+            },
+            {
+              "email": "fernanda.caceres@example.com",
+              "role": "collaborator"
+            },
+            {
+              "email": "sebastian.araya@example.com",
+              "role": "collaborator"
+            },
+            {
+              "email": "antonia.riquelme@example.com",
+              "role": "collaborator"
+            },
+            {
+              "email": "benjamin.salinas@example.com",
+              "role": "collaborator"
+            }
+          ],
+          "teams": [
+            {
+              "name": "Turno mañana",
+              "members": [
+                "cristobal.pena@example.com",
+                "fernanda.caceres@example.com",
+                "sebastian.araya@example.com"
+              ]
+            },
+            {
+              "name": "Turno noche",
+              "members": [
+                "antonia.riquelme@example.com",
+                "benjamin.salinas@example.com"
+              ]
+            }
+          ],
+          "courses": [
+            {
+              "title": "Operación segura de grúa horquilla",
+              "description": "Inspección previa, operación y estacionamiento de la grúa horquilla.",
+              "instructor": "marcela.ortiz@example.com",
+              "maxAttempts": 2,
+              "versions": [
+                {
+                  "status": "published",
+                  "modules": [
+                    {
+                      "title": "Inspección antes de operar"
+                    },
+                    {
+                      "title": "Operación y carga"
+                    },
+                    {
+                      "title": "Estacionamiento seguro"
+                    }
+                  ],
+                  "questions": [
+                    {
+                      "prompt": "Antes de operar la grúa se debe:",
+                      "options": [
+                        {
+                          "content": "Encenderla y avanzar"
+                        },
+                        {
+                          "content": "Hacer la inspección del checklist",
+                          "correct": true
+                        },
+                        {
+                          "content": "Revisar solo el combustible"
+                        }
+                      ]
+                    },
+                    {
+                      "prompt": "Al transportar carga, las horquillas van:",
+                      "options": [
+                        {
+                          "content": "Bajas, cerca del suelo",
+                          "correct": true
+                        },
+                        {
+                          "content": "Lo más alto posible"
+                        },
+                        {
+                          "content": "A media altura"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "title": "Manejo manual de cargas",
+              "description": "Técnicas para levantar y trasladar carga sin lesiones (Ley 20.949).",
+              "instructor": "marcela.ortiz@example.com",
+              "versions": [
+                {
+                  "status": "published",
+                  "modules": [
+                    {
+                      "title": "Postura y técnica de levantamiento"
+                    }
+                  ],
+                  "questions": [
+                    {
+                      "prompt": "El peso máximo que puede levantar un trabajador adulto es:",
+                      "options": [
+                        {
+                          "content": "50 kg"
+                        },
+                        {
+                          "content": "25 kg",
+                          "correct": true
+                        },
+                        {
+                          "content": "Sin límite"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "status": "draft",
+                  "modules": [
+                    {
+                      "title": "Postura y técnica de levantamiento"
+                    },
+                    {
+                      "title": "Uso de ayudas mecánicas"
+                    }
+                  ],
+                  "questions": [
+                    {
+                      "prompt": "El peso máximo que puede levantar un trabajador adulto es:",
+                      "options": [
+                        {
+                          "content": "50 kg"
+                        },
+                        {
+                          "content": "25 kg",
+                          "correct": true
+                        },
+                        {
+                          "content": "Sin límite"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "assignments": [
+            {
+              "course": "Operación segura de grúa horquilla",
+              "team": "Turno mañana",
+              "assignedDaysAgo": 35,
+              "dueInDays": -7,
+              "progress": [
+                {
+                  "email": "cristobal.pena@example.com",
+                  "status": "completed",
+                  "completedDaysAgo": 9
+                },
+                {
+                  "email": "fernanda.caceres@example.com",
+                  "status": "completed",
+                  "completedDaysAgo": 8,
+                  "scores": [
+                    50,
+                    90
+                  ]
+                },
+                {
+                  "email": "sebastian.araya@example.com",
+                  "status": "in_progress",
+                  "completedModules": 1
+                }
+              ]
+            },
+            {
+              "course": "Operación segura de grúa horquilla",
+              "team": "Turno noche",
+              "assignedDaysAgo": 10,
+              "dueInDays": 5,
+              "progress": [
+                {
+                  "email": "antonia.riquelme@example.com",
+                  "status": "in_progress",
+                  "completedModules": 2
+                }
+              ]
+            },
+            {
+              "course": "Manejo manual de cargas",
+              "team": "Turno mañana",
+              "assignedDaysAgo": 3,
+              "dueInDays": 30
+            }
           ]
         }
       ]
