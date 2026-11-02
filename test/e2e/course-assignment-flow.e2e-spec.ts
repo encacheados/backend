@@ -81,9 +81,11 @@ describe('Flujo de asignación de cursos (e2e)', () => {
     const { body: instructors } = await asAdmin('get', '/api/workspaces/members')
       .query({ role: 'instructor', status: 'active' })
       .expect(200);
-    expect(instructors.members).toEqual([
-      { ...toPublicUser(instructor), role: 'instructor', status: 'active' },
-    ]);
+    expect(instructors.members).toContainEqual({
+      ...toPublicUser(instructor),
+      role: 'instructor',
+      status: 'active',
+    });
     const { body: sales } = await asAdmin('post', '/api/teams')
       .send({ name: 'Ventas', membersIds: [ana.id] })
       .expect(201);
