@@ -1,0 +1,11 @@
+services:
+  db:
+    image: postgres:17-alpine   # usa la misma versión mayor que tendrás en producción (Cloud SQL)
+    environment:
+      POSTGRES_USER: trace
+      POSTGRES_PASSWORD: trace
+      POSTGRES_DB: trace
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+volumes:
+  pgdata:

@@ -1,0 +1,36 @@
+{
+  "admins": [
+    { "name": "Ana Rojas", "email": "ana.rojas@andes.example", "rut": "15234567-4" },
+    { "name": "Carlos Muñoz", "email": "carlos.munoz@pacifico.example", "rut": "16345678-8" },
+    { "name": "Valentina Soto", "email": "valentina.soto@consultora.example", "rut": "17456789-1" }
+  ],
+  "organizations": [
+    {
+      "name": "Constructora Andes Demo",
+      "rut": "76543210-3",
+      "workspaces": [
+        { "name": "Andes - Obras", "admins": [{ "email": "ana.rojas@andes.example" }] },
+        {
+          "name": "Andes - Oficina central",
+          "admins": [
+            { "email": "ana.rojas@andes.example" },
+            { "email": "valentina.soto@consultora.example" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Logística Pacífico Demo",
+      "rut": "77654321-7",
+      "workspaces": [
+        {
+          "name": "Pacífico - Bodega",
+          "admins": [
+            { "email": "carlos.munoz@pacifico.example" },
+            { "email": "valentina.soto@consultora.example" }
+          ]
+        }
+      ]
+    }
+  ]
+}

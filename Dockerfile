@@ -4,6 +4,8 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
+# prisma.config.ts exige DIRECT_URL, pero generate no se conecta a la base.
+RUN DIRECT_URL=postgresql://build:build@localhost:5432/build npx prisma generate --no-hints
 RUN npm run build && npm prune --omit=dev
 
 # --- Imagen final ---
