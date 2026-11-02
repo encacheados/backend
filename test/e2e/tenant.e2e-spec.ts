@@ -1788,6 +1788,92 @@ describe('Multi-tenant (e2e)', () => {
     });
   });
 
+  describe('GET /api/workspaces/members/lookup', () => {
+    const lookupPath = `${membersPath}/lookup`;
+    const lookup = (query: object, token = tokens.adminA, workspaceId = data.workspaceA) =>
+      request(app.getHttpServer())
+        .get(lookupPath)
+        .query(query)
+        .set('Authorization', token)
+        .set('X-Workspace-Id', workspaceId);
+
+    it('entrega a un usuario que aún no es miembro del workspace', async () => {
+      const { account, id } = await signup();
+
+      await lookup({ rut: account.rut }).expect(200, {
+        id,
+        name: account.name,
+        email: account.email,
+        rut: account.rut,
+      });
+    });
+
+    it('entrega a un usuario que ya es miembro del workspace', async () => {
+      const { account, id } = await signup();
+      await addMember(account.rut).expect(201);
+
+      const { body } = await lookup({ rut: account.rut }).expect(200);
+
+      expect(body.id).toBe(id);
+    });
+
+    it('no expone la contraseña', async () => {
+      const { account } = await signup();
+
+      const { body } = await lookup({ rut: account.rut }).expect(200);
+
+      expect(body).not.toHaveProperty('passHash');
+    });
+
+    it('no crea una membresía', async () => {
+      const { account, id } = await signup();
+
+      await lookup({ rut: account.rut }).expect(200);
+
+      await expect(
+        prisma.userWorkspace.count({ where: { userId: id, workspaceId: data.workspaceA } }),
+      ).resolves.toBe(0);
+    });
+
+    it('responde 404 si no hay una cuenta con ese rut', async () => {
+      await lookup({ rut: randomUserData().rut }).expect(404);
+    });
+
+    it.each([
+      ['falta', {}],
+      ['tiene un dígito verificador incorrecto', { rut: '12345678-0' }],
+      ['trae puntos', { rut: '12.345.678-5' }],
+      ['no trae guion', { rut: '123456785' }],
+      ['viene junto a un parámetro desconocido', { rut: '12345678-5', extra: 'true' }],
+    ])('responde 400 si el rut %s', async (_case, query) => {
+      await lookup(query).expect(400);
+    });
+
+    it('responde 403 a quien no es administrador', async () => {
+      await lookup({ rut: '12345678-5' }, tokens.collaboratorA).expect(403);
+    });
+
+    it('responde 403 si el administrador no es miembro del workspace del header', async () => {
+      await lookup({ rut: '12345678-5' }, tokens.adminB).expect(403);
+    });
+
+    it('responde 400 sin X-Workspace-Id', async () => {
+      await request(app.getHttpServer())
+        .get(lookupPath)
+        .query({ rut: '12345678-5' })
+        .set('Authorization', tokens.adminA)
+        .expect(400);
+    });
+
+    it('responde 401 sin token', async () => {
+      await request(app.getHttpServer())
+        .get(lookupPath)
+        .query({ rut: '12345678-5' })
+        .set('X-Workspace-Id', data.workspaceA)
+        .expect(401);
+    });
+  });
+
   describe('POST /api/workspaces/members', () => {
     it('agrega el miembro y registra la auditoría en el workspace del admin', async () => {
       const { account, id: userId } = await signup();

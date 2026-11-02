@@ -122,7 +122,7 @@ export class WorkspacesService {
       return await this.tenantPrisma.$transaction(async (tx) => {
         const user = await this.usersService.findByRut(rut, tx);
         if (!user) {
-          throw new NotFoundException('No existe un usuario con ese rut');
+          throw this.userNotFound();
         }
         await this.activateMembership(tx, user.id, workspaceId, role);
         await tx.auditEvent.create({
@@ -160,6 +160,18 @@ export class WorkspacesService {
       members: memberships.map(({ role, user, status }) => ({ ...user, role, status })),
       total,
     };
+  }
+
+  async lookupUserByRut(rut: string): Promise<UserResponse> {
+    const user = await this.usersService.findByRut(rut);
+    if (!user) {
+      throw this.userNotFound();
+    }
+    return user;
+  }
+
+  private userNotFound(): NotFoundException {
+    return new NotFoundException('No existe un usuario con ese rut');
   }
 
   private async activateMembership(
