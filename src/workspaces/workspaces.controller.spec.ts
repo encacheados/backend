@@ -5,7 +5,12 @@ import { WorkspacesService } from './workspaces.service';
 
 describe('WorkspacesController', () => {
   let controller: WorkspacesController;
-  const service = { addMember: jest.fn(), listMembers: jest.fn(), getContext: jest.fn() };
+  const service = {
+    addMember: jest.fn(),
+    listMembers: jest.fn(),
+    lookupUserByRut: jest.fn(),
+    getContext: jest.fn(),
+  };
 
   const userId = '3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70';
   const adminId = '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a';
@@ -40,6 +45,19 @@ describe('WorkspacesController', () => {
 
     await expect(controller.listMembers(query)).resolves.toEqual(list);
     expect(service.listMembers).toHaveBeenCalledWith(query);
+  });
+
+  it('busca un usuario delegando en el servicio con el rut de la query', async () => {
+    service.lookupUserByRut.mockResolvedValue(user);
+
+    await expect(controller.lookupMember({ rut: user.rut })).resolves.toEqual(user);
+    expect(service.lookupUserByRut).toHaveBeenCalledWith(user.rut);
+  });
+
+  it('exige ser administrador para buscar un usuario por rut', () => {
+    expect(
+      Reflect.getMetadata('__guards__', WorkspacesController.prototype.lookupMember),
+    ).toEqual([WorkspaceAdminGuard]);
   });
 
   it('exige ser administrador para listar los miembros', () => {
