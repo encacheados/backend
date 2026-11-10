@@ -2,6 +2,7 @@ import { Controller, Get } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { ApiErrors, INVALID_TOKEN } from '../common/swagger/api-errors.decorator';
 import { ApiWorkspace } from '../common/swagger/api-workspace.decorator';
 import { CurrentRole } from '../common/tenant/current-role.decorator';
 import { SkipTenant } from '../common/tenant/skip-tenant.decorator';
@@ -22,6 +23,7 @@ export class MeController {
     private readonly coursesService: CoursesService,
   ) {}
 
+  @ApiErrors({ 401: [INVALID_TOKEN] })
   @ApiBearerAuth()
   @SkipTenant()
   @Get('workspaces')
@@ -35,7 +37,7 @@ export class MeController {
     return this.assignmentsService.listForUser(user.id);
   }
 
-  @ApiWorkspace()
+  @ApiWorkspace({ 403: ['Eres admin del workspace'] })
   @Get('courses')
   listCourses(
     @CurrentUser() user: AuthenticatedUser,

@@ -2,7 +2,8 @@ import { Body, Controller, Get, Patch, Post, Query, UseGuards } from '@nestjs/co
 import { ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
-import { ApiWorkspace } from '../common/swagger/api-workspace.decorator';
+import { ADMIN_REQUIRED } from '../common/swagger/api-errors.decorator';
+import { ApiWorkspace, ApiWorkspaceErrors } from '../common/swagger/api-workspace.decorator';
 import { CurrentWorkspace } from '../common/tenant/current-workspace.decorator';
 import { WorkspaceAdminGuard } from '../workspaces/workspace-admin.guard';
 import { AssignMembersDto } from './dto/assign-members.dto';
@@ -11,18 +12,30 @@ import { ListTeamsQueryDto } from './dto/list-teams-query.dto';
 import { TeamCreationResponse, TeamList } from './team.response';
 import { TeamsService } from './teams.service';
 
+const INVALID_MEMBERS =
+  'membersIds no es un arreglo de UUID de colaboradores activos del workspace';
+
 @ApiTags('teams')
-@ApiWorkspace()
+@ApiWorkspace({ 403: [ADMIN_REQUIRED] })
 @UseGuards(WorkspaceAdminGuard)
 @Controller('teams')
 export class TeamsController {
   constructor(private readonly teamsService: TeamsService) {}
 
+  @ApiWorkspaceErrors({
+    400: ['status no es un estado válido'],
+    403: [ADMIN_REQUIRED],
+  })
   @Get()
   list(@Query() query: ListTeamsQueryDto): Promise<TeamList> {
     return this.teamsService.listTeams(query);
   }
 
+  @ApiWorkspaceErrors({
+    400: ['name falta o está vacío', INVALID_MEMBERS],
+    403: [ADMIN_REQUIRED],
+    409: ['Otro equipo del workspace tiene el mismo nombre'],
+  })
   @Post()
   create(
     @CurrentWorkspace() workspaceId: string,
@@ -32,6 +45,12 @@ export class TeamsController {
     return this.teamsService.createTeam(workspaceId, user.id, dto.name, dto.membersIds);
   }
 
+  @ApiWorkspaceErrors({
+    400: ['teamId falta o no es un UUID', INVALID_MEMBERS],
+    403: [ADMIN_REQUIRED],
+    404: ['El equipo no existe en este workspace'],
+    409: ['Otra solicitud agregó a uno de los miembros al mismo tiempo; basta con reintentar'],
+  })
   @Patch('assign-members')
   assignMembers(
     @CurrentWorkspace() workspaceId: string,
