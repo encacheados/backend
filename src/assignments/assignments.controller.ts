@@ -5,7 +5,8 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { ApiWorkspace } from '../common/swagger/api-workspace.decorator';
 import { CurrentWorkspace } from '../common/tenant/current-workspace.decorator';
 import { WorkspaceAdminGuard } from '../workspaces/workspace-admin.guard';
-import { AssignmentCreationResponse, AssignmentsService } from './assignments.service';
+import { AssignmentCreationResponse } from './assignment.response';
+import { AssignmentsService } from './assignments.service';
 import { CreateAssignmentDto } from './dto/create-assignment.dto';
 
 @ApiTags('assignments')

@@ -3,27 +3,7 @@ import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma'
 import { compliancePercentage } from '../assignments/compliance';
 import { AssignmentStatus, Prisma, VersionStatus } from '../generated/prisma/client';
 import { DeadlinesQueryDto } from './dto/deadlines-query.dto';
-
-export interface SummaryResponse {
-  activeCourses: number;
-  draftCourses: number;
-  enrolledPeople: number;
-  compliancePercentage: number | null;
-}
-
-export interface DeadlineEvent {
-  id: string;
-  courseId: string;
-  courseName: string;
-  teamId: string;
-  teamName: string;
-  dueAt: Date;
-  assignmentCount: number;
-}
-
-export interface DeadlineList {
-  events: DeadlineEvent[];
-}
+import { DeadlineEvent, DeadlineList, SummaryResponse } from './dashboard.response';
 
 @Injectable()
 export class DashboardService {

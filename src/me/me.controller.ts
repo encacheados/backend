@@ -10,7 +10,8 @@ import { CoursesService } from '../courses/courses.service';
 import { UserRole } from '../generated/prisma/client';
 import { UserWorkspaceSummary } from '../workspaces/workspace.response';
 import { WorkspacesService } from '../workspaces/workspaces.service';
-import { AssignmentsResponse, AssignmentsService } from '../assignments/assignments.service';
+import { AssignmentsResponse } from '../assignments/assignment.response';
+import { AssignmentsService } from '../assignments/assignments.service';
 
 @ApiTags('me')
 @Controller('me')

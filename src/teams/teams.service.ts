@@ -9,34 +9,7 @@ import { EntityType, Prisma, UserRole, UserStatus } from '../generated/prisma/cl
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
 import { ListTeamsQueryDto } from './dto/list-teams-query.dto';
-
-export interface TeamComplianceResponse {
-  teamId: string;
-  teamName: string;
-  compliancePercentage: number | null;
-}
-
-export interface TeamCreationResponse {
-  id: string,
-  name: string,
-  members: string[]
-}
-
-export interface TeamMember {
-  id: string;
-  name: string;
-  status: UserStatus;
-}
-
-export interface TeamWithMembers {
-  id: string;
-  name: string;
-  members: TeamMember[];
-}
-
-export interface TeamList {
-  teams: TeamWithMembers[];
-}
+import { TeamComplianceResponse, TeamCreationResponse, TeamList } from './team.response';
 
 interface TeamRef {
   id: string;

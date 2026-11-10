@@ -2,9 +2,11 @@ import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { ApiWorkspace } from '../common/swagger/api-workspace.decorator';
 import { WorkspaceAdminGuard } from '../workspaces/workspace-admin.guard';
-import { DashboardService, DeadlineList, SummaryResponse } from './dashboard.service';
+import { DeadlineList, SummaryResponse } from './dashboard.response';
+import { DashboardService } from './dashboard.service';
 import { DeadlinesQueryDto } from './dto/deadlines-query.dto';
-import { TeamComplianceResponse, TeamsService } from '../teams/teams.service';
+import { TeamComplianceResponse } from '../teams/team.response';
+import { TeamsService } from '../teams/teams.service';
 
 
 @ApiTags('dashboard')

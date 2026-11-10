@@ -8,7 +8,8 @@ import { WorkspaceAdminGuard } from '../workspaces/workspace-admin.guard';
 import { AssignMembersDto } from './dto/assign-members.dto';
 import { CreateTeamDto } from './dto/create-team.dto';
 import { ListTeamsQueryDto } from './dto/list-teams-query.dto';
-import { TeamCreationResponse, TeamList, TeamsService } from './teams.service';
+import { TeamCreationResponse, TeamList } from './team.response';
+import { TeamsService } from './teams.service';
 
 @ApiTags('teams')
 @ApiWorkspace()
