@@ -15,7 +15,8 @@ import { ApiWorkspace } from '../common/swagger/api-workspace.decorator';
 import { CurrentWorkspace } from '../common/tenant/current-workspace.decorator';
 import { CourseEditorGuard } from '../courses/course-editor.guard';
 import { CreateResourceDto } from './dto/create-resource.dto';
-import { FileResponse, ResourcesService, UploadRequestResponse } from './resources.service';
+import { FileResponse, UploadRequestResponse } from './resource.response';
+import { ResourcesService } from './resources.service';
 
 @ApiTags('resources')
 @ApiWorkspace()

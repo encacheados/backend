@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { EntityType, Prisma, UserRole } from '../generated/prisma/client';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
 import { CourseAccessService } from './course-access.service';
+import { QuestionResponse } from './course-question.response';
 import { nextPosition, recordAudit, withConcurrentChange } from './course-content';
 import { CreateQuestionDto } from './dto/create-question.dto';
 
@@ -16,20 +17,6 @@ const QUESTION_SELECT = {
 } satisfies Prisma.QuestionSelect;
 
 type StoredQuestion = Prisma.QuestionGetPayload<{ select: typeof QUESTION_SELECT }>;
-
-export interface OptionResponse {
-  id: string;
-  content: string;
-  isCorrect?: boolean;
-}
-
-export interface QuestionResponse {
-  id: string;
-  courseId: string;
-  prompt: string;
-  position: number;
-  options: OptionResponse[];
-}
 
 @Injectable()
 export class CourseQuestionsService {

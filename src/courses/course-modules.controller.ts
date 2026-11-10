@@ -19,7 +19,8 @@ import { CurrentRole } from '../common/tenant/current-role.decorator';
 import { CurrentWorkspace } from '../common/tenant/current-workspace.decorator';
 import { UserRole } from '../generated/prisma/client';
 import { CourseEditorGuard } from './course-editor.guard';
-import { CourseModulesService, ModuleResponse } from './course-modules.service';
+import { ModuleResponse } from './course-module.response';
+import { CourseModulesService } from './course-modules.service';
 import { ModuleNameDto } from './dto/module-name.dto';
 
 @ApiTags('modules')

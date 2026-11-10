@@ -26,9 +26,9 @@ import {
   CourseInstructorResponse,
   CourseList,
   CourseResponse,
-  CoursesService,
   PublishResponse,
-} from './courses.service';
+} from './course.response';
+import { CoursesService } from './courses.service';
 import { CreateCourseDto } from './dto/create-course.dto';
 import { AddInstructorDto } from './dto/add-instructor.dto';
 import { ListCoursesQueryDto } from './dto/list-courses-query.dto';

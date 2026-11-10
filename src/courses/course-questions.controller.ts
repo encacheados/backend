@@ -18,7 +18,8 @@ import { CurrentRole } from '../common/tenant/current-role.decorator';
 import { CurrentWorkspace } from '../common/tenant/current-workspace.decorator';
 import { UserRole } from '../generated/prisma/client';
 import { CourseEditorGuard } from './course-editor.guard';
-import { CourseQuestionsService, QuestionResponse } from './course-questions.service';
+import { QuestionResponse } from './course-question.response';
+import { CourseQuestionsService } from './course-questions.service';
 import { CreateQuestionDto } from './dto/create-question.dto';
 
 @ApiTags('questions')
