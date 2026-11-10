@@ -1,3 +1,4 @@
+import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsInt, IsNotEmpty, IsPositive, IsString, MaxLength } from 'class-validator';
 
@@ -17,6 +18,7 @@ export class CreateResourceDto {
   @IsNotEmpty()
   mimeType!: string;
 
+  @ApiProperty({ type: 'integer' })
   @IsInt()
   @IsPositive()
   sizeBytes!: number;
