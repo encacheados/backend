@@ -3,7 +3,10 @@
   "rootDir": ".",
   "testRegex": ".*\\.e2e-spec\\.ts$",
   "transform": {
-    "^.+\\.ts$": "ts-jest"
+    "^.+\\.ts$": [
+      "ts-jest",
+      { "astTransformers": { "before": ["<rootDir>/support/swagger-plugin.transformer.js"] } }
+    ]
   },
   "setupFiles": ["dotenv/config"],
   "testEnvironment": "node"

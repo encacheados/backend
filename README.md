@@ -369,6 +369,7 @@ DIRECT_URL="<conexión directa de development>" npm run db:deploy
 | `APP_VERSION` | Versión que muestra `/api/hello`. La define el deploy | `dev` |
 | `RESTORE_POINT` | Hora (segundos Unix) previa a las migraciones de esa revisión. La define el deploy y la lee Rollback; la app no la usa | sin valor |
 | `REQUEST_LOGGING` | `true` registra cada solicitud (método, ruta, status, duración) | apagado |
+| `SWAGGER_ENABLED` | `true` publica Swagger UI en `/api/docs` y el contrato OpenAPI en `/api/docs-json` | apagado |
 | `DIRECT_URL` | Conexión directa utilizada por Prisma CLI y las migraciones | sin valor; ver `.env.example` |
 | `HEALTH_TOKEN` | Token que exige `GET /api/health/db` en el header `X-Health-Token`. Sin valor, el endpoint responde siempre 401 | sin valor |
 | `SEED_ADMIN_PASSWORD` | Contraseña inicial de los admins que crea `db:seed` (8 a 72 caracteres) | sin valor; obligatoria para el seed |
