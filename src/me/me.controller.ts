@@ -7,7 +7,8 @@ import { CurrentRole } from '../common/tenant/current-role.decorator';
 import { SkipTenant } from '../common/tenant/skip-tenant.decorator';
 import { MyCourseList, CoursesService } from '../courses/courses.service';
 import { UserRole } from '../generated/prisma/client';
-import { UserWorkspaceSummary, WorkspacesService } from '../workspaces/workspaces.service';
+import { UserWorkspaceSummary } from '../workspaces/workspace.response';
+import { WorkspacesService } from '../workspaces/workspaces.service';
 import { AssignmentsResponse, AssignmentsService } from '../assignments/assignments.service';
 
 @ApiTags('me')

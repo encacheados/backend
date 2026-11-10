@@ -1,6 +1,7 @@
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { AuthService, LoginResponse, SignupResponse } from './auth.service';
+import { LoginResponse, SignupResponse } from './auth.response';
+import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { Public } from './public.decorator';
 import { CreateUserDto } from '../users/dto/create-user.dto';

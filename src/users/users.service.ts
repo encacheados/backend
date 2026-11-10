@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { UserResponse } from './user.response';
 
 const SALT_ROUNDS = 12;
 
@@ -16,8 +17,6 @@ const USER_SELECT = {
   email: true,
   rut: true,
 } satisfies Prisma.UserSelect;
-
-export type UserResponse = Prisma.UserGetPayload<{ select: typeof USER_SELECT }>;
 
 export type UserCredentials = Pick<User, 'id' | 'passHash'>;
 
