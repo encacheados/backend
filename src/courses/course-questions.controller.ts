@@ -10,8 +10,10 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { ApiWorkspace } from '../common/swagger/api-workspace.decorator';
 import { CurrentRole } from '../common/tenant/current-role.decorator';
 import { CurrentWorkspace } from '../common/tenant/current-workspace.decorator';
 import { UserRole } from '../generated/prisma/client';
@@ -19,6 +21,8 @@ import { CourseEditorGuard } from './course-editor.guard';
 import { CourseQuestionsService, QuestionResponse } from './course-questions.service';
 import { CreateQuestionDto } from './dto/create-question.dto';
 
+@ApiTags('questions')
+@ApiWorkspace()
 @Controller('courses/:courseId/questions')
 export class CourseQuestionsController {
   constructor(private readonly questionsService: CourseQuestionsService) {}

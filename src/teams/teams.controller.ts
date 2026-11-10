@@ -1,6 +1,8 @@
 import { Body, Controller, Get, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { ApiWorkspace } from '../common/swagger/api-workspace.decorator';
 import { CurrentWorkspace } from '../common/tenant/current-workspace.decorator';
 import { WorkspaceAdminGuard } from '../workspaces/workspace-admin.guard';
 import { AssignMembersDto } from './dto/assign-members.dto';
@@ -8,6 +10,8 @@ import { CreateTeamDto } from './dto/create-team.dto';
 import { ListTeamsQueryDto } from './dto/list-teams-query.dto';
 import { TeamCreationResponse, TeamList, TeamsService } from './teams.service';
 
+@ApiTags('teams')
+@ApiWorkspace()
 @UseGuards(WorkspaceAdminGuard)
 @Controller('teams')
 export class TeamsController {

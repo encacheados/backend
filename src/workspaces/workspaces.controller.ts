@@ -1,6 +1,8 @@
 import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { ApiWorkspace } from '../common/swagger/api-workspace.decorator';
 import { CurrentWorkspace } from '../common/tenant/current-workspace.decorator';
 import { UserResponse } from '../users/users.service';
 import { AddMemberDto } from './dto/add-member.dto';
@@ -9,6 +11,8 @@ import { LookupMemberQueryDto } from './dto/lookup-member-query.dto';
 import { WorkspaceAdminGuard } from './workspace-admin.guard';
 import { WorkspaceContext, WorkspaceMemberList, WorkspacesService } from './workspaces.service';
 
+@ApiTags('workspaces')
+@ApiWorkspace()
 @Controller('workspaces')
 export class WorkspacesController {
   constructor(private readonly workspacesService: WorkspacesService) {}

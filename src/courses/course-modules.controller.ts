@@ -11,8 +11,10 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { ApiWorkspace } from '../common/swagger/api-workspace.decorator';
 import { CurrentRole } from '../common/tenant/current-role.decorator';
 import { CurrentWorkspace } from '../common/tenant/current-workspace.decorator';
 import { UserRole } from '../generated/prisma/client';
@@ -20,6 +22,8 @@ import { CourseEditorGuard } from './course-editor.guard';
 import { CourseModulesService, ModuleResponse } from './course-modules.service';
 import { ModuleNameDto } from './dto/module-name.dto';
 
+@ApiTags('modules')
+@ApiWorkspace()
 @Controller('courses/:courseId/modules')
 export class CourseModulesController {
   constructor(private readonly modulesService: CourseModulesService) {}

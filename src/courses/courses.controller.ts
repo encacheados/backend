@@ -11,8 +11,10 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { ApiWorkspace } from '../common/swagger/api-workspace.decorator';
 import { CurrentRole } from '../common/tenant/current-role.decorator';
 import { CurrentWorkspace } from '../common/tenant/current-workspace.decorator';
 import { UserRole } from '../generated/prisma/client';
@@ -32,6 +34,8 @@ import { AddInstructorDto } from './dto/add-instructor.dto';
 import { ListCoursesQueryDto } from './dto/list-courses-query.dto';
 import { UpdateCourseDto } from './dto/update-course.dto';
 
+@ApiTags('courses')
+@ApiWorkspace()
 @Controller('courses')
 export class CoursesController {
   constructor(private readonly coursesService: CoursesService) {}

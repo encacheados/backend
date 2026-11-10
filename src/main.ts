@@ -10,7 +10,7 @@ async function bootstrap() {
   configureApp(app);
   if (process.env.SWAGGER_ENABLED === 'true') {
     setupSwagger(app);
-  } 
+  }
 
   // Valida los DTOs y rechaza campos que no estén declarados en ellos.
   app.useGlobalPipes(
