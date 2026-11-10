@@ -3,10 +3,14 @@ import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { configureApp } from './app.setup';
+import { setupSwagger } from './swagger.setup';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   configureApp(app);
+  if (process.env.SWAGGER_ENABLED === 'true') {
+    setupSwagger(app);
+  } 
 
   // Valida los DTOs y rechaza campos que no estén declarados en ellos.
   app.useGlobalPipes(
