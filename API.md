@@ -2,6 +2,8 @@
 
 Rutas vigentes del backend de TRACE, con lo que reciben, lo que devuelven y los errores que pueden ocurrir.
 
+Este documento explica las reglas de negocio de cada ruta. El contrato también se puede consultar y probar en la [documentación interactiva](#documentación-interactiva), que se genera desde el código.
+
 ## Convenciones generales
 
 - **URL base:** todas las rutas cuelgan del prefijo `/api`. En local la URL base es `http://localhost:8080/api`.
@@ -106,6 +108,22 @@ La contraseña y su hash nunca se devuelven.
 
 **Email:** se le quitan los espacios de los extremos y se guarda en minúsculas.
 
+### Documentación interactiva
+
+El backend publica el contrato en formato OpenAPI y una página de Swagger UI para probar las rutas. Se generan desde el código, así que siempre muestran las rutas, los campos y los errores vigentes.
+
+| Qué | URL |
+|---|---|
+| Swagger UI | `http://localhost:8080/api/docs` |
+| Contrato OpenAPI (JSON) | `http://localhost:8080/api/docs-json` |
+
+- **Cómo activarla:** solo se publica con `SWAGGER_ENABLED=true`. Está desactivada por defecto, también en Cloud Run.
+- **Cómo autenticarse:** se obtiene un `accessToken` con [`POST /api/auth/login`](#post-apiauthlogin) desde la misma página. En **Authorize** se pega en `bearer`, y en `workspace` se pega el id del workspace, que entrega [`GET /api/me/workspaces`](#get-apimeworkspaces). Después cada ruta se prueba con **Try it out**.
+- **Qué muestra cada ruta:** la seguridad que exige, los campos del body y la query, la forma de la respuesta y los errores con sus causas.
+- **Qué no muestra:** las reglas de negocio de este documento ni el texto exacto de cada mensaje de error. Los ejemplos de error usan la descripción de la causa como `message`.
+- **Rutas que no aparecen:** las de [salud](#salud) y las del almacenamiento local (`/api/local-storage`).
+- **Otras herramientas:** el JSON se puede importar en Postman o usarse para generar tipos, por ejemplo con `openapi-typescript`.
+
 ---
 
 ## Resumen de rutas
@@ -114,6 +132,7 @@ La contraseña y su hash nunca se devuelven.
 |---|---|---|
 | `GET` | [`/api/hello`](#get-apihello) | Pública |
 | `GET` | [`/api/health`](#get-apihealth) | Pública |
+| `GET` | [`/api/health/db`](#get-apihealthdb) | Header `X-Health-Token` |
 | `POST` | [`/api/auth/login`](#post-apiauthlogin) | Pública |
 | `POST` | [`/api/auth/signup`](#post-apiauthsignup) | Pública |
 | `GET` | [`/api/me/workspaces`](#get-apimeworkspaces) | Token |
@@ -139,6 +158,7 @@ La contraseña y su hash nunca se devuelven.
 | `DELETE` | [`/api/courses/{courseId}/questions/{questionId}`](#delete-apicoursescourseidquestionsquestionid) | Token + workspace + instructor asignado |
 | `POST` | [`/api/courses/{courseId}/modules/{moduleId}/file`](#post-apicoursescourseidmodulesmoduleidfile) | Token + workspace + instructor asignado |
 | `POST` | [`/api/courses/{courseId}/modules/{moduleId}/file/confirm`](#post-apicoursescourseidmodulesmoduleidfileconfirm) | Token + workspace + instructor asignado |
+| `GET` | [`/api/teams`](#get-apiteams) | Token + workspace + admin |
 | `POST` | [`/api/teams`](#post-apiteams) | Token + workspace + admin |
 | `PATCH` | [`/api/teams/assign-members`](#patch-apiteamsassign-members) | Token + workspace + admin |
 | `POST` | [`/api/assignments`](#post-apiassignments) | Token + workspace + admin |
@@ -179,6 +199,27 @@ Chequeo de vida del servicio. **Pública.** No consulta la base de datos.
 ```json
 { "status": "ok" }
 ```
+
+### `GET /api/health/db`
+
+Chequeo de la conexión con la base de datos. No pide token de acceso, pero exige el header `X-Health-Token` con el valor de la variable `HEALTH_TOKEN`. Lo usa el smoke test del deploy.
+
+```
+X-Health-Token: <HEALTH_TOKEN>
+```
+
+**Respuesta `200 OK`**
+
+```json
+{ "status": "ok" }
+```
+
+**Errores**
+
+| Código | Body | Cuándo |
+|---|---|---|
+| `401` | `{ "message": "Unauthorized", "statusCode": 401 }` | Falta el header, no coincide o `HEALTH_TOKEN` no está definida. |
+| `503` | `{ "status": "error" }` | La base no respondió a `SELECT 1` en 5 segundos o falló. El detalle queda en los logs. |
 
 ---
 

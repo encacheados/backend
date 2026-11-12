@@ -11,6 +11,7 @@ import {
   Req,
   StreamableFile,
 } from '@nestjs/common';
+import { ApiExcludeController } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { Public } from '../auth/public.decorator';
 import { LocalStorageService, UploadTooLargeError } from './local-storage.service';
@@ -19,6 +20,7 @@ import { StorageService, assertValidKey, attachmentDisposition } from './storage
 const DEFAULT_FILE_NAME = 'archivo';
 export const MAX_LOCAL_UPLOAD_BYTES = 512 * 1024 * 1024;
 
+@ApiExcludeController()
 @Public()
 @Controller('local-storage')
 export class LocalStorageController {

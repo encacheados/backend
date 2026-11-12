@@ -1,5 +1,5 @@
 import { Request } from 'express';
-import { UserResponse } from '../users/users.service';
+import { UserResponse } from '../users/user.response';
 
 export type AuthenticatedUser = UserResponse;
 

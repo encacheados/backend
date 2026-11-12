@@ -18,6 +18,15 @@ import {
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
 import { CourseAccessService, NO_DRAFT_MESSAGE, ReadableCourse } from './course-access.service';
+import {
+  CourseDetail,
+  CourseEvaluation,
+  CourseInstructorResponse,
+  CourseList,
+  CourseResponse,
+  MyCourseList,
+  PublishResponse,
+} from './course.response';
 import { recordAudit } from './course-content';
 import { Readiness, checkReadiness } from './course-readiness';
 import { effectiveStatus, effectiveStatusFilter } from './course-status';
@@ -30,60 +39,6 @@ const COURSE_SELECT = {
   title: true,
   workspaceId: true,
 } satisfies Prisma.CourseSelect;
-
-export interface CourseResponse {
-  title: string,
-  id: string
-};
-
-export interface MyCourse {
-  id: string;
-  title: string;
-  status: VersionStatus;
-}
-
-export interface MyCourseList {
-  courses: MyCourse[];
-}
-
-export interface CourseInstructorResponse {
-  courseId: string;
-  instructor: { id: string; name: string };
-}
-
-export interface CourseSummary {
-  id: string;
-  title: string;
-  status: VersionStatus;
-  instructor: { id: string; name: string; status: UserStatus } | null;
-}
-
-export interface CourseList {
-  courses: CourseSummary[];
-  total: number;
-}
-
-export interface CourseDetail {
-  id: string;
-  name: string;
-  description: string | null;
-  updatedAt: Date;
-  status: VersionStatus;
-  instructor: { id: string; name: string } | null;
-  readiness?: Readiness | null;
-}
-
-export interface CourseEvaluation {
-  courseId: string;
-  maxAttempts: number | null;
-  passingScore: number;
-}
-
-export interface PublishResponse {
-  id: string;
-  status: VersionStatus;
-  publishedAt: Date;
-}
 
 const READINESS_SELECT = {
   modules: {

@@ -1,18 +1,30 @@
 import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
+import { ADMIN_REQUIRED } from '../common/swagger/api-errors.decorator';
+import { ApiWorkspace, ApiWorkspaceErrors } from '../common/swagger/api-workspace.decorator';
 import { CurrentWorkspace } from '../common/tenant/current-workspace.decorator';
-import { UserResponse } from '../users/users.service';
+import { UserResponse } from '../users/user.response';
 import { AddMemberDto } from './dto/add-member.dto';
 import { ListMembersQueryDto } from './dto/list-members-query.dto';
 import { LookupMemberQueryDto } from './dto/lookup-member-query.dto';
 import { WorkspaceAdminGuard } from './workspace-admin.guard';
-import { WorkspaceContext, WorkspaceMemberList, WorkspacesService } from './workspaces.service';
+import { WorkspaceContext, WorkspaceMemberList } from './workspace.response';
+import { WorkspacesService } from './workspaces.service';
 
+@ApiTags('workspaces')
+@ApiWorkspace()
 @Controller('workspaces')
 export class WorkspacesController {
   constructor(private readonly workspacesService: WorkspacesService) {}
 
+  @ApiWorkspaceErrors({
+    400: ['rut falta o no es válido', 'role no es collaborator ni instructor'],
+    403: [ADMIN_REQUIRED],
+    404: ['Ninguna cuenta tiene ese RUT'],
+    409: ['La persona ya es miembro activo del workspace'],
+  })
   @Post('members')
   @UseGuards(WorkspaceAdminGuard)
   addMember(
@@ -23,12 +35,21 @@ export class WorkspacesController {
     return this.workspacesService.addMember(workspaceId, user.id, dto);
   }
 
+  @ApiWorkspaceErrors({
+    400: ['role, status, skip o take no son válidos'],
+    403: [ADMIN_REQUIRED],
+  })
   @Get('members')
   @UseGuards(WorkspaceAdminGuard)
   listMembers(@Query() query: ListMembersQueryDto): Promise<WorkspaceMemberList> {
     return this.workspacesService.listMembers(query);
   }
 
+  @ApiWorkspaceErrors({
+    400: ['rut falta, no está en formato canónico o no es válido'],
+    403: [ADMIN_REQUIRED],
+    404: ['Ninguna cuenta tiene ese RUT'],
+  })
   @Get('members/lookup')
   @UseGuards(WorkspaceAdminGuard)
   lookupMember(@Query() { rut }: LookupMemberQueryDto): Promise<UserResponse> {

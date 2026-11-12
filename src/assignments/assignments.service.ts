@@ -14,6 +14,7 @@ import {
 } from '../generated/prisma/client';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
 import { CreateAssignmentDto } from './dto/create-assignment.dto';
+import { AssignmentCreationResponse, AssignmentsResponse } from './assignment.response';
 
 const COURSE_ASSIGNMENT_SELECT = {
   id: true,
@@ -36,25 +37,6 @@ const COURSE_ASSIGNMENT_SELECT = {
     }
   },
 } satisfies Prisma.CourseAssignmentSelect;
-
-export type AssignmentsResponse = {
-    assignmentId: string,
-    courseId: string,
-    courseVersionId: string,
-    title: string,
-    status: AssignmentStatus,
-    startedAt: Date | null,
-    dueAt: Date | null,
-    progressPercentage: number
-}
-
-export interface AssignmentCreationResponse {
-  courseId: string;
-  teamId: string;
-  dueAt: Date | null;
-  createdAssignmentsCount: number;
-  skippedAssignmentsCount: number;
-}
 
 @Injectable()
 export class AssignmentsService {

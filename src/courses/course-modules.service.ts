@@ -1,22 +1,15 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { EntityType, Prisma, UserRole } from '../generated/prisma/client';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
-import { FileResponse, ResourcesService } from '../resources/resources.service';
+import { ResourcesService } from '../resources/resources.service';
 import { CourseAccessService } from './course-access.service';
+import { ModuleResponse } from './course-module.response';
 import { nextPosition, recordAudit, withConcurrentChange } from './course-content';
 import { ModuleNameDto } from './dto/module-name.dto';
 
 const MODULE_SELECT = { id: true, title: true, position: true } satisfies Prisma.ModuleSelect;
 
 type StoredModule = Prisma.ModuleGetPayload<{ select: typeof MODULE_SELECT }>;
-
-export interface ModuleResponse {
-  id: string;
-  courseId: string;
-  name: string;
-  position: number;
-  file: FileResponse | null;
-}
 
 @Injectable()
 export class CourseModulesService {

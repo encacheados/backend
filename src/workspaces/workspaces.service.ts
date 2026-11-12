@@ -1,46 +1,18 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { EntityType, Prisma, UserRole, UserStatus } from '../generated/prisma/client';
+import { EntityType, Prisma, UserStatus } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { PrismaService } from '../prisma/prisma.service';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
-import { UserResponse, UsersService } from '../users/users.service';
+import { UserResponse } from '../users/user.response';
+import { UsersService } from '../users/users.service';
 import { AddMemberDto, InvitableRole } from './dto/add-member.dto';
 import { ListMembersQueryDto } from './dto/list-members-query.dto';
 import { AuthenticatedUser } from '../auth/authenticated-user';
-
-export interface UserWorkspaceSummary {
-  id: string;
-  name: string;
-  role: UserRole;
-  members: number;
-  companyName: string;
-  createdAt: string;
-}
-
-interface UserData {
-  id: string;
-  name: string;
-}
-
-interface WorkspaceData {
-  id: string;
-  name: string;
-}
-
-export interface WorkspaceContext {
-  user: UserData;
-  workspace: WorkspaceData;
-}
-
-export interface WorkspaceMember extends UserResponse {
-  role: UserRole;
-  status: UserStatus
-}
-
-export interface WorkspaceMemberList {
-  members: WorkspaceMember[];
-  total: number;
-}
+import {
+  UserWorkspaceSummary,
+  WorkspaceContext,
+  WorkspaceMemberList,
+} from './workspace.response';
 
 const USER_WORKSPACE_LIST_SELECT = {
   role: true,

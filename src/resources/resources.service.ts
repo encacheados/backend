@@ -6,9 +6,9 @@ import {
   MS_PER_SECOND,
   StorageService,
   UPLOAD_URL_EXPIRATION,
-  UploadUrl,
 } from '../storage/storage.service';
 import { CreateResourceDto } from './dto/create-resource.dto';
+import { FileResponse, UploadRequestResponse } from './resource.response';
 import { assertAllowedUpload, assertUploadMatches, normalizeFileName } from './upload-rules';
 
 const FILE_SELECT = {
@@ -20,17 +20,6 @@ const FILE_SELECT = {
 } satisfies Prisma.ResourceSelect;
 
 export type StoredFile = Prisma.ResourceGetPayload<{ select: typeof FILE_SELECT }>;
-
-export interface FileResponse {
-  name: string;
-  mimeType: string;
-  size: number;
-  url: string;
-}
-
-export interface UploadRequestResponse {
-  upload: UploadUrl;
-}
 
 @Injectable()
 export class ResourcesService {
