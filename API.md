@@ -142,6 +142,7 @@ El backend publica el contrato en formato OpenAPI y una página de Swagger UI pa
 | `GET` | [`/api/workspaces/members`](#get-apiworkspacesmembers) | Token + workspace + admin |
 | `GET` | [`/api/workspaces/members/lookup`](#get-apiworkspacesmemberslookup) | Token + workspace + admin |
 | `POST` | [`/api/workspaces/members`](#post-apiworkspacesmembers) | Token + workspace + admin |
+| `DELETE` | [`/api/workspaces/members/{userId}`](#delete-apiworkspacesmembersuserid) | Token + workspace + admin |
 | `GET` | [`/api/courses`](#get-apicourses) | Token + workspace + admin |
 | `POST` | [`/api/courses`](#post-apicourses) | Token + workspace + admin |
 | `POST` | [`/api/courses/:courseId/instructor`](#post-apicoursescourseidinstructor) | Token + workspace + admin |
@@ -605,6 +606,34 @@ Devuelve el usuario agregado:
 | `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo del workspace pero no es `admin`. |
 | `404` | `No existe un usuario con ese rut` | Ninguna cuenta tiene ese RUT. |
 | `409` | `El usuario ya es miembro del workspace` | El usuario ya tiene una membresía activa en el workspace. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+### `DELETE /api/workspaces/members/{userId}`
+
+Desactiva la membresía de una persona en el workspace. **Requiere token y ser `admin` activo del workspace.** Es un borrado lógico: la membresía queda con `status: inactive` y se guarda la fecha en `deactivatedAt`. No se borra la cuenta ni el historial.
+
+- **Acceso:** desde ese momento la persona recibe `403` en las rutas del workspace y el workspace deja de aparecer en su [`GET /api/me/workspaces`](#get-apimeworkspaces). Su cuenta y sus otros workspaces no cambian.
+- **Reactivar:** [`POST /api/workspaces/members`](#post-apiworkspacesmembers) con su RUT reactiva la membresía con el `role` que se envíe.
+- **Repetir:** si la membresía ya estaba inactiva, responde `204` sin cambios y mantiene la fecha original.
+- **Auditoría:** cada desactivación queda registrada como evento del workspace.
+
+**Parámetros de ruta**
+
+| Parámetro | Tipo | Descripción |
+|---|---|---|
+| `userId` | string (UUID) | Id del usuario, el mismo `id` de [`GET /api/workspaces/members`](#get-apiworkspacesmembers). |
+
+**Respuesta `204 No Content`**, sin body.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Validation failed (uuid is expected)` | `userId` no es un UUID. |
+| `400` | `No puedes desactivar tu propia membresía` | El `userId` es el del admin que hace la solicitud. |
+| `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo del workspace pero no es `admin`. |
+| `404` | `El usuario no es miembro del workspace` | La persona no tiene membresía en este workspace, activa ni inactiva. |
 
 También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 

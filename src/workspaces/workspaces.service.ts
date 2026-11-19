@@ -1,4 +1,9 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { EntityType, Prisma, UserStatus } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { PrismaService } from '../prisma/prisma.service';
@@ -132,6 +137,37 @@ export class WorkspacesService {
       members: memberships.map(({ role, user, status }) => ({ ...user, role, status })),
       total,
     };
+  }
+
+  async deactivateMember(workspaceId: string, authorId: string, userId: string): Promise<void> {
+    if (userId === authorId) {
+      throw new BadRequestException('No puedes desactivar tu propia membresía');
+    }
+    await this.tenantPrisma.$transaction(async (tx) => {
+      const { count } = await tx.userWorkspace.updateMany({
+        where: { userId, status: UserStatus.active },
+        data: { status: UserStatus.inactive, deactivatedAt: new Date() },
+      });
+      if (count === 0) {
+        const membership = await tx.userWorkspace.findUnique({
+          where: { userId_workspaceId: { userId, workspaceId } },
+          select: { status: true },
+        });
+        if (!membership) {
+          throw new NotFoundException('El usuario no es miembro del workspace');
+        }
+        return;
+      }
+      await tx.auditEvent.create({
+        data: {
+          workspaceId,
+          authorUserId: authorId,
+          entityType: EntityType.user,
+          entityId: userId,
+          description: `Usuario ${userId} desactivado del workspace`,
+        },
+      });
+    });
   }
 
   async lookupUserByRut(rut: string): Promise<UserResponse> {

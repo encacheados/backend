@@ -1,4 +1,16 @@
-import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -54,6 +66,22 @@ export class WorkspacesController {
   @UseGuards(WorkspaceAdminGuard)
   lookupMember(@Query() { rut }: LookupMemberQueryDto): Promise<UserResponse> {
     return this.workspacesService.lookupUserByRut(rut);
+  }
+
+  @ApiWorkspaceErrors({
+    400: ['userId no es un UUID', 'No puedes desactivar tu propia membresía'],
+    403: [ADMIN_REQUIRED],
+    404: ['La persona no es miembro del workspace'],
+  })
+  @Delete('members/:userId')
+  @UseGuards(WorkspaceAdminGuard)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  deactivateMember(
+    @CurrentWorkspace() workspaceId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('userId', ParseUUIDPipe) userId: string,
+  ): Promise<void> {
+    return this.workspacesService.deactivateMember(workspaceId, user.id, userId);
   }
 
   @Get('context')

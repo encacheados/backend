@@ -1,4 +1,4 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -13,7 +13,12 @@ function prismaError(code: string): Prisma.PrismaClientKnownRequestError {
 describe('WorkspacesService', () => {
   let service: WorkspacesService;
   const tx = {
-    userWorkspace: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
+    userWorkspace: {
+      findUnique: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    },
     auditEvent: { create: jest.fn() },
   };
   const prisma = { userWorkspace: { findMany: jest.fn() }, workspace: { findUnique: jest.fn() } };
@@ -305,6 +310,59 @@ describe('WorkspacesService', () => {
       tenantPrisma.$transaction.mockResolvedValue([[], 0]);
 
       await expect(service.listMembers(query)).resolves.toEqual({ members: [], total: 0 });
+    });
+  });
+
+  describe('deactivateMember', () => {
+    it('desactiva la membresía activa y registra cuándo', async () => {
+      tx.userWorkspace.updateMany.mockResolvedValue({ count: 1 });
+
+      await expect(service.deactivateMember(workspaceId, adminId, userId)).resolves.toBeUndefined();
+      expect(tx.userWorkspace.updateMany).toHaveBeenCalledWith({
+        where: { userId, status: 'active' },
+        data: { status: 'inactive', deactivatedAt: expect.any(Date) },
+      });
+    });
+
+    it('registra un evento de auditoría con el admin como autor', async () => {
+      tx.userWorkspace.updateMany.mockResolvedValue({ count: 1 });
+
+      await service.deactivateMember(workspaceId, adminId, userId);
+      expect(tx.auditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          workspaceId,
+          authorUserId: adminId,
+          entityType: 'user',
+          entityId: userId,
+        }),
+      });
+    });
+
+    it('no cambia nada si la membresía ya estaba inactiva', async () => {
+      tx.userWorkspace.updateMany.mockResolvedValue({ count: 0 });
+      tx.userWorkspace.findUnique.mockResolvedValue({ status: 'inactive' });
+
+      await expect(service.deactivateMember(workspaceId, adminId, userId)).resolves.toBeUndefined();
+      expect(tx.auditEvent.create).not.toHaveBeenCalled();
+    });
+
+    it('responde 404 si la persona no es miembro del workspace', async () => {
+      tx.userWorkspace.updateMany.mockResolvedValue({ count: 0 });
+      tx.userWorkspace.findUnique.mockResolvedValue(null);
+
+      await expect(service.deactivateMember(workspaceId, adminId, userId)).rejects.toThrow(
+        new NotFoundException('El usuario no es miembro del workspace'),
+      );
+      expect(tx.userWorkspace.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: membershipKey }),
+      );
+    });
+
+    it('responde 400 sin tocar la base si el admin intenta desactivarse a sí mismo', async () => {
+      await expect(service.deactivateMember(workspaceId, adminId, adminId)).rejects.toThrow(
+        new BadRequestException('No puedes desactivar tu propia membresía'),
+      );
+      expect(tenantPrisma.$transaction).not.toHaveBeenCalled();
     });
   });
 
