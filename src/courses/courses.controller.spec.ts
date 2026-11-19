@@ -13,6 +13,7 @@ describe('CoursesController', () => {
     list: jest.fn(),
     create: jest.fn(),
     addInstructor: jest.fn(),
+    removeInstructor: jest.fn(),
     getCourse: jest.fn(),
     getEvaluation: jest.fn(),
     updateCourse: jest.fn(),
@@ -102,6 +103,25 @@ describe('CoursesController', () => {
     it('exige ser administrador', () => {
       expect(
         new Reflector().get('__guards__', CoursesController.prototype.addInstructor),
+      ).toEqual([WorkspaceAdminGuard]);
+    });
+  });
+
+  describe('removeInstructor', () => {
+    const courseId = '5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b';
+
+    it('quita el instructor delegando en el servicio con el admin como autor', async () => {
+      service.removeInstructor.mockResolvedValue(undefined);
+
+      await expect(
+        controller.removeInstructor(workspaceId, admin, courseId),
+      ).resolves.toBeUndefined();
+      expect(service.removeInstructor).toHaveBeenCalledWith(adminId, workspaceId, courseId);
+    });
+
+    it('exige ser administrador', () => {
+      expect(
+        new Reflector().get('__guards__', CoursesController.prototype.removeInstructor),
       ).toEqual([WorkspaceAdminGuard]);
     });
   });

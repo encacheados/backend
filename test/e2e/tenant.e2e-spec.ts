@@ -620,6 +620,121 @@ describe('Multi-tenant (e2e)', () => {
     });
   });
 
+  describe('DELETE /api/courses/:courseId/instructor', () => {
+    const removeInstructor = (courseId: string, token = tokens.adminA) =>
+      request(app.getHttpServer())
+        .delete(`${coursesPath}/${courseId}/instructor`)
+        .set('Authorization', token)
+        .set('X-Workspace-Id', data.workspaceA);
+
+    const courseWithInstructor = async () => {
+      const { body: course } = await request(app.getHttpServer())
+        .post(coursesPath)
+        .set('Authorization', tokens.adminA)
+        .set('X-Workspace-Id', data.workspaceA)
+        .send({ title: `Curso ${randomUserData().name}`, passingScore: 70 })
+        .expect(201);
+      const { account, id, token } = await signup();
+      await addMember(account.rut, 'instructor').expect(201);
+      await request(app.getHttpServer())
+        .post(`${coursesPath}/${course.id}/instructor`)
+        .set('Authorization', tokens.adminA)
+        .set('X-Workspace-Id', data.workspaceA)
+        .send({ instructorRut: account.rut })
+        .expect(201);
+      return { courseId: course.id as string, instructor: { account, id, token } };
+    };
+
+    it('deja el curso sin instructor y registra el evento', async () => {
+      const { courseId, instructor } = await courseWithInstructor();
+
+      await removeInstructor(courseId).expect(204);
+
+      await expect(prisma.course.findUnique({ where: { id: courseId } })).resolves.toMatchObject({
+        instructorId: null,
+      });
+      await expect(
+        prisma.auditEvent.findFirst({
+          where: { entityId: courseId, description: { contains: 'quitado como instructor' } },
+        }),
+      ).resolves.toMatchObject({
+        authorUserId: data.adminA,
+        description: expect.stringContaining(instructor.account.email),
+      });
+    });
+
+    it('mantiene la membresía del instructor y le quita el curso', async () => {
+      const { courseId, instructor } = await courseWithInstructor();
+
+      await removeInstructor(courseId).expect(204);
+
+      await expect(
+        prisma.userWorkspace.findUnique({
+          where: { userId_workspaceId: { userId: instructor.id, workspaceId: data.workspaceA } },
+        }),
+      ).resolves.toMatchObject({ role: 'instructor', status: 'active' });
+      await request(app.getHttpServer())
+        .get('/api/me/courses')
+        .set('Authorization', instructor.token)
+        .set('X-Workspace-Id', data.workspaceA)
+        .expect(200, { courses: [] });
+      await request(app.getHttpServer())
+        .patch(`${coursesPath}/${courseId}`)
+        .set('Authorization', instructor.token)
+        .set('X-Workspace-Id', data.workspaceA)
+        .send({ name: 'Otro nombre' })
+        .expect(403);
+    });
+
+    it('permite asignar de nuevo un instructor al curso', async () => {
+      const { courseId, instructor } = await courseWithInstructor();
+      await removeInstructor(courseId).expect(204);
+
+      await request(app.getHttpServer())
+        .post(`${coursesPath}/${courseId}/instructor`)
+        .set('Authorization', tokens.adminA)
+        .set('X-Workspace-Id', data.workspaceA)
+        .send({ instructorRut: instructor.account.rut })
+        .expect(201);
+    });
+
+    it('responde 409 si el curso no tiene instructor', async () => {
+      const { courseId } = await courseWithInstructor();
+      await removeInstructor(courseId).expect(204);
+
+      await removeInstructor(courseId).expect(409);
+    });
+
+    it('responde 404 si el curso no existe', async () => {
+      await removeInstructor(randomUUID()).expect(404);
+    });
+
+    it('responde 404 sin cambios si el curso es de otro workspace', async () => {
+      const { courseId, instructor } = await courseWithInstructor();
+
+      await request(app.getHttpServer())
+        .delete(`${coursesPath}/${courseId}/instructor`)
+        .set('Authorization', tokens.adminB)
+        .set('X-Workspace-Id', data.workspaceB)
+        .expect(404);
+
+      await expect(prisma.course.findUnique({ where: { id: courseId } })).resolves.toMatchObject({
+        instructorId: instructor.id,
+      });
+    });
+
+    it('responde 400 si el id no es un UUID', async () => {
+      await removeInstructor('no-es-uuid').expect(400);
+    });
+
+    it('responde 403 a quien no es administrador', async () => {
+      const { courseId, instructor } = await courseWithInstructor();
+
+      await removeInstructor(courseId, tokens.collaboratorA).expect(403);
+      await removeInstructor(courseId, instructor.token).expect(403);
+    });
+  });
+
   describe('GET /api/courses', () => {
     type VersionStatus = 'draft' | 'published' | 'retired';
 

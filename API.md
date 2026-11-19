@@ -148,6 +148,7 @@ El backend publica el contrato en formato OpenAPI y una página de Swagger UI pa
 | `GET` | [`/api/courses`](#get-apicourses) | Token + workspace + admin |
 | `POST` | [`/api/courses`](#post-apicourses) | Token + workspace + admin |
 | `POST` | [`/api/courses/:courseId/instructor`](#post-apicoursescourseidinstructor) | Token + workspace + admin |
+| `DELETE` | [`/api/courses/:courseId/instructor`](#delete-apicoursescourseidinstructor) | Token + workspace + admin |
 | `GET` | [`/api/courses/{courseId}`](#get-apicoursescourseid) | Token + workspace + instructor asignado o colaborador asignado |
 | `PATCH` | [`/api/courses/{courseId}`](#patch-apicoursescourseid) | Token + workspace + instructor asignado |
 | `GET` | [`/api/courses/{courseId}/evaluation`](#get-apicoursescourseidevaluation) | Token + workspace + instructor asignado o colaborador asignado |
@@ -885,6 +886,27 @@ Asigna el instructor de un curso que aún no tiene uno, buscándolo por su RUT. 
 | `403` | `Solo se pueden agregar instructores del workspace a este cargo` | La persona del RUT no pertenece al workspace, no tiene rol `instructor` o su membresía está inactiva. |
 | `404` | `El curso o instructor seleccionado no existe` | El curso no existe, pertenece a otro workspace o ninguna cuenta tiene ese RUT. |
 | `409` | `Ya hay un instructor en este curso` | El curso ya tiene instructor, incluso si otra solicitud lo asignó al mismo tiempo. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+### `DELETE /api/courses/:courseId/instructor`
+
+Quita al instructor del curso. **Requiere token, `X-Workspace-Id` y ser `admin` activo del workspace.** Sin body.
+
+- **Qué cambia:** el curso queda sin instructor (`instructor: null` en [`GET /api/courses`](#get-apicourses)), y la acción queda registrada como evento de auditoría con el email del instructor.
+- **Qué no cambia:** la persona sigue siendo instructor activo del workspace. Pierde el acceso a este curso: deja de verlo en [`GET /api/me/courses`](#get-apimecourses) y no lo puede editar.
+- **Después:** el curso se puede asignar a otro instructor, o al mismo, con [`POST /api/courses/:courseId/instructor`](#post-apicoursescourseidinstructor). Mientras no tenga instructor, nadie puede editar su borrador ni publicarlo.
+
+**Respuesta `204 No Content`**, sin body.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Validation failed (uuid is expected)` | `courseId` no es un UUID. |
+| `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo pero no `admin`. |
+| `404` | `No existe un curso con id <courseId> en este workspace` | El curso no existe o pertenece a otro workspace. |
+| `409` | `El curso no tiene instructor` | El curso ya no tiene instructor, incluso si otra solicitud lo cambió al mismo tiempo. |
 
 También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -82,6 +83,23 @@ export class CoursesController {
     @Body() dto: AddInstructorDto,
   ): Promise<CourseInstructorResponse> {
     return this.coursesService.addInstructor(author.id, workspaceId, courseId, dto.instructorRut);
+  }
+
+  @ApiWorkspaceErrors({
+    400: [INVALID_ROUTE_ID],
+    403: [ADMIN_REQUIRED],
+    404: ['El curso no existe en este workspace'],
+    409: ['El curso no tiene instructor'],
+  })
+  @Delete(':courseId/instructor')
+  @UseGuards(WorkspaceAdminGuard)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  removeInstructor(
+    @CurrentWorkspace() workspaceId: string,
+    @CurrentUser() author: AuthenticatedUser,
+    @Param('courseId', ParseUUIDPipe) courseId: string,
+  ): Promise<void> {
+    return this.coursesService.removeInstructor(author.id, workspaceId, courseId);
   }
 
   @ApiWorkspaceErrors(
