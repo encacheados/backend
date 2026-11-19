@@ -130,7 +130,6 @@ describe('CourseAccessService', () => {
           expect.objectContaining({
             where: {
               userId: collaboratorId,
-              status: { not: 'expired' },
               courseVersion: {
                 courseId,
                 teamCourses: {

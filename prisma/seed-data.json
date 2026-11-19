@@ -464,34 +464,6 @@
             {
               "course": "Inducción de seguridad en obra",
               "team": "Cuadrilla Norte",
-              "version": 1,
-              "assignedDaysAgo": 80,
-              "dueInDays": -65,
-              "progress": [
-                {
-                  "email": "jorge.fuentes@example.com",
-                  "status": "completed",
-                  "completedDaysAgo": 70
-                },
-                {
-                  "email": "daniela.contreras@example.com",
-                  "status": "completed",
-                  "completedDaysAgo": 60,
-                  "scores": [
-                    40,
-                    80
-                  ]
-                },
-                {
-                  "email": "matias.silva@example.com",
-                  "status": "expired",
-                  "completedModules": 1
-                }
-              ]
-            },
-            {
-              "course": "Inducción de seguridad en obra",
-              "team": "Cuadrilla Norte",
               "assignedDaysAgo": 30,
               "dueInDays": -5,
               "progress": [
@@ -1010,7 +982,10 @@
                   "email": "benjamin.salinas@example.com",
                   "status": "in_progress",
                   "completedModules": 3,
-                  "scores": [40, 55]
+                  "scores": [
+                    40,
+                    55
+                  ]
                 }
               ]
             },

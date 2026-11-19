@@ -235,7 +235,7 @@ docker compose down -v # detiene el contenedor y BORRA el volumen pgdata
 | `Andes - Oficina central` | 1 instructor, 4 colaboradores, 2 equipos, 2 cursos publicados, una asignación sin plazo |
 | `Pacífico - Bodega` | 1 instructor, 5 colaboradores, 2 equipos, un curso con máximo de intentos (alguien los agotó sin aprobar) y otro publicado con borrador |
 
-Las asignaciones tienen los cuatro estados, avance por módulo e intentos de evaluación. Los plazos son **relativos al día en que se corre** el seed, así que siempre hay plazos vencidos (cumplidos a tiempo y atrasados), próximos y sin plazo. Cada módulo con archivo recibe un PDF de ejemplo, que se sube con el `STORAGE_DRIVER` configurado.
+Cada colaborador tiene como máximo una asignación por curso. Las asignaciones tienen los estados `pending`, `in_progress` y `completed`, avance por módulo e intentos de evaluación. Los plazos son **relativos al día en que se corre** el seed, así que siempre hay plazos vencidos (cumplidos a tiempo y atrasados), próximos y sin plazo. Cada módulo con archivo recibe un PDF de ejemplo, que se sube con el `STORAGE_DRIVER` configurado.
 
 **Usuarios.** Todos usan `@example.com`, por ejemplo `ana.rojas@example.com` (admin), `pedro.gonzalez@example.com` (instructor) y `jorge.fuentes@example.com` (colaborador). Los admins entran con `SEED_ADMIN_PASSWORD` y el resto con `SEED_USER_PASSWORD`.
 

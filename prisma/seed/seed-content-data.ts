@@ -319,11 +319,11 @@ function parseAssignments(
         problems.push(`${p}: el equipo "${assignment.team}" ya tiene asignada ${version}`);
       }
       teamCourses.add(teamKey);
-      // Un colaborador en dos equipos con el mismo curso tiene un solo seguimiento: el del primero.
-      const keyOf = (email: string) => `${email}|${assignment.course}|${assignment.version}`;
+      // Una persona tiene una sola asignación por curso: la del primer equipo que se lo asigna.
+      const keyOf = (email: string) => `${email}|${assignment.course}`;
       for (const { email } of assignment.progress) {
         if (assigned.has(keyOf(email))) {
-          problems.push(`${p}: ${email} ya recibió ${version} por otro equipo; su progreso va en esa asignación`);
+          problems.push(`${p}: ${email} ya recibió "${assignment.course}" por otro equipo; su progreso va en esa asignación`);
         }
       }
       const team = teams.find((t) => t.name === assignment.team)!;

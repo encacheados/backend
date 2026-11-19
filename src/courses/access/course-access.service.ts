@@ -1,5 +1,5 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { AssignmentStatus, Prisma, UserRole, VersionStatus } from '../../generated/prisma/client';
+import { Prisma, UserRole, VersionStatus } from '../../generated/prisma/client';
 import { InjectTenantPrisma, TenantPrismaClient } from '../../prisma/tenant-prisma';
 import { effectiveStatus } from './course-status';
 
@@ -26,7 +26,7 @@ type CourseWithVersions = Prisma.CourseGetPayload<{ select: typeof COURSE_SELECT
 
 export const NO_DRAFT_MESSAGE = 'El curso ya está publicado y no se puede editar';
 
-export function teamAccessWhere(userId: string): Prisma.CourseVersionWhereInput {
+export function buildTeamAccessWhere(userId: string): Prisma.CourseVersionWhereInput {
   return {
     teamCourses: { some: { team: { members: { some: { userId, leftAt: null } } } } },
   };
@@ -64,17 +64,17 @@ export class CourseAccessService {
     const course = await this.findCourse(courseId);
 
     if (this.isCourseInstructor(course, userId, role)) {
-      return this.toReadable(course, this.editableVersion(course.versions), true);
+      return this.buildEditorView(course);
     }
     if (role !== UserRole.collaborator) {
-      throw this.noAccess();
+      throw this.createNoAccessError();
     }
 
     const versionId = await this.findAccessibleVersionId(courseId, userId);
     if (!versionId) {
-      throw this.noAccess();
+      throw this.createNoAccessError();
     }
-    return this.toReadable(course, course.versions.find((v) => v.id === versionId), false);
+    return this.buildReaderView(course, versionId);
   }
 
   private async findCourse(courseId: string): Promise<CourseWithVersions> {
@@ -92,29 +92,33 @@ export class CourseAccessService {
     return role === UserRole.instructor && course.instructorId === userId;
   }
 
-  private editableVersion(versions: CourseVersionData[]): CourseVersionData | undefined {
-    const byStatus = (status: VersionStatus) => versions.find((v) => v.status === status);
-    return byStatus(VersionStatus.draft) ?? byStatus(VersionStatus.published);
+  private buildEditorView(course: CourseWithVersions): ReadableCourse {
+    const version = this.pickEditableVersion(course.versions);
+    return { ...this.buildReadableContent(course, version), isEditor: true };
+  }
+
+  private pickEditableVersion(versions: CourseVersionData[]): CourseVersionData | undefined {
+    const findByStatus = (status: VersionStatus) => versions.find((v) => v.status === status);
+    return findByStatus(VersionStatus.draft) ?? findByStatus(VersionStatus.published);
   }
 
   private async findAccessibleVersionId(courseId: string, userId: string): Promise<string | null> {
     const assignment = await this.tenantPrisma.courseAssignment.findFirst({
-      where: {
-        userId,
-        status: { not: AssignmentStatus.expired },
-        courseVersion: { courseId, ...teamAccessWhere(userId) },
-      },
-      orderBy: { assignedAt: 'desc' },
+      where: { userId, courseVersion: { courseId, ...buildTeamAccessWhere(userId) } },
       select: { courseVersionId: true },
     });
     return assignment?.courseVersionId ?? null;
   }
 
-  private toReadable(
+  private buildReaderView(course: CourseWithVersions, versionId: string): ReadableCourse {
+    const version = course.versions.find((v) => v.id === versionId);
+    return { ...this.buildReadableContent(course, version), isEditor: false };
+  }
+
+  private buildReadableContent(
     { id, title, description, updatedAt, versions, instructor }: CourseWithVersions,
     version: CourseVersionData | undefined,
-    isEditor: boolean,
-  ): ReadableCourse {
+  ): Omit<ReadableCourse, 'isEditor'> {
     if (!version) {
       throw new NotFoundException('El curso no tiene una versión disponible');
     }
@@ -128,11 +132,10 @@ export class CourseAccessService {
         instructor: instructor?.user ?? null,
       },
       version,
-      isEditor,
     };
   }
 
-  private noAccess(): ForbiddenException {
+  private createNoAccessError(): ForbiddenException {
     return new ForbiddenException('No tienes acceso a este curso');
   }
 }

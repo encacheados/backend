@@ -176,7 +176,7 @@ describe('parseSeedData', () => {
     );
   });
 
-  it('permite el mismo curso en dos equipos de una persona, con su progreso en el primero', () => {
+  it('permite el mismo curso en dos equipos de una persona, con una sola asignación en el primero', () => {
     const addSecondTeam = (progress: Json[]) => (d: Json) => {
       ws(d).teams.push({ name: 'Otro', members: ['juan@example.com'] });
       ws(d).assignments.push({ course: 'Curso', team: 'Otro', progress });
@@ -184,7 +184,7 @@ describe('parseSeedData', () => {
 
     expect(problemsOf(addSecondTeam([]))).toEqual([]);
     expect(problemsOf(addSecondTeam([{ email: 'juan@example.com', status: 'pending' }]))).toEqual([
-      'organizations[0].workspaces[0].assignments[1]: juan@example.com ya recibió la versión 1 de "Curso" por otro equipo; su progreso va en esa asignación',
+      'organizations[0].workspaces[0].assignments[1]: juan@example.com ya recibió "Curso" por otro equipo; su progreso va en esa asignación',
     ]);
   });
 
