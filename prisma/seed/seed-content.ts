@@ -37,6 +37,7 @@ const DAYS_BETWEEN_VERSIONS = 30;
 const TEAM_JOINED_DAYS_AGO = 100;
 const FORMER_JOINED_DAYS_AGO = 160;
 const FORMER_LEFT_DAYS_AGO = 110;
+const RECENT_JOINED_HOURS_AGO = 12;
 
 export interface ContentContext {
   now: Date;
@@ -111,14 +112,14 @@ async function seedWorkspaceContent(
 
   for (const member of workspace.members) await ensureMember(scope, member);
 
-  const teamIds = new Map<string, string>();
-  for (const team of workspace.teams) teamIds.set(team.name, await seedTeam(scope, team));
+  const teams = new Map<string, { id: string; spec: SeedTeam }>();
+  for (const team of workspace.teams) teams.set(team.name, { id: await seedTeam(scope, team), spec: team });
 
   const versions = new Map<string, VersionInfo[]>();
   for (const course of workspace.courses) versions.set(course.title, await seedCourse(scope, course));
 
   for (const assignment of workspace.assignments) {
-    await seedAssignment(scope, assignment, teamIds.get(assignment.team)!, versions.get(assignment.course)!);
+    await seedAssignment(scope, assignment, teams.get(assignment.team)!, versions.get(assignment.course)!);
   }
 
   await recordAudits(tx, workspaceId, scope.authorId, scope.audits);
@@ -194,14 +195,19 @@ async function seedTeam(scope: WorkspaceScope, team: SeedTeam): Promise<string> 
     summary.created.push(`${email} en el historial de "${team.name}" (ya salió)`);
   }
 
-  for (const email of team.members) {
+  const current = [
+    ...team.members.map((email) => ({ email, joinedAt: daysFromNow(ctx.now, -TEAM_JOINED_DAYS_AGO) })),
+    ...team.recentMembers.map((email) => ({
+      email,
+      joinedAt: new Date(ctx.now.getTime() - RECENT_JOINED_HOURS_AGO * HOUR),
+    })),
+  ];
+  for (const { email, joinedAt } of current) {
     const userId = await collaboratorId(scope, email, team.name);
     if (await tx.teamUser.findFirst({ where: { teamId, userId, leftAt: null }, select: { userId: true } })) {
       continue;
     }
-    await tx.teamUser.create({
-      data: { teamId, userId, workspaceId, joinedAt: daysFromNow(ctx.now, -TEAM_JOINED_DAYS_AGO) },
-    });
+    await tx.teamUser.create({ data: { teamId, userId, workspaceId, joinedAt } });
     summary.created.push(`${email} en el equipo "${team.name}"`);
     audit(scope, EntityType.user, userId, `Usuario ${email} agregado al equipo "${team.name}"`);
   }
@@ -358,7 +364,7 @@ async function uploadSampleFile(
 async function seedAssignment(
   scope: WorkspaceScope,
   assignment: SeedAssignment,
-  teamId: string,
+  { id: teamId, spec: team }: { id: string; spec: SeedTeam },
   versions: VersionInfo[],
 ): Promise<void> {
   const { tx, workspaceId, ctx, summary } = scope;
@@ -382,8 +388,23 @@ async function seedAssignment(
 
   const assignedAt = daysFromNow(ctx.now, -assignment.assignedDaysAgo);
   const dueAt = assignment.dueInDays === null ? null : daysFromNow(ctx.now, assignment.dueInDays);
+
+  const teamCourseKey = { teamId_courseVersionId: { teamId, courseVersionId: version.id } };
+  const teamCourseCreated = !(await tx.teamCourse.findUnique({ where: teamCourseKey, select: { teamId: true } }));
+  if (teamCourseCreated) {
+    await tx.teamCourse.create({
+      data: { teamId, courseVersionId: version.id, workspaceId, assignedBy: scope.authorId, assignedAt, dueAt },
+    });
+  }
+
+  const recent = new Set(team.recentMembers);
   let created = 0;
+  let notAssigned = 0;
   for (const { userId, membership } of members) {
+    if (recent.has(membership.user.email)) {
+      notAssigned++;
+      continue;
+    }
     const exists = await tx.courseAssignment.findUnique({
       where: { userId_courseVersionId: { userId, courseVersionId: version.id } },
       select: { id: true },
@@ -422,8 +443,8 @@ async function seedAssignment(
     created++;
   }
 
-  const skipped = members.length - created;
-  if (created === 0) {
+  const skipped = members.length - notAssigned - created;
+  if (!teamCourseCreated && created === 0) {
     summary.unchanged.push(`${label} (${skipped} ya existían)`);
     return;
   }

@@ -35,6 +35,8 @@ export interface SeedTeam {
   name: string;
   members: string[];
   formerMembers: string[];
+  // Se unen después de las asignaciones del equipo, así que quedan sin el curso.
+  recentMembers: string[];
 }
 
 export interface SeedModule {
@@ -171,7 +173,7 @@ function parseTeam(
   const team = asObject(raw, path, problems);
   if (!team) return undefined;
   const name = asText(team.name, `${path}.name`, problems);
-  const emailList = (field: 'members' | 'formerMembers') => {
+  const emailList = (field: 'members' | 'formerMembers' | 'recentMembers') => {
     const seen = new Set<string>();
     return asOptionalArray(team[field], `${path}.${field}`, problems)
       .map((value, i) => {
@@ -189,7 +191,11 @@ function parseTeam(
   };
   const members = emailList('members');
   const formerMembers = emailList('formerMembers');
-  return name ? { name, members, formerMembers } : undefined;
+  const recentMembers = emailList('recentMembers');
+  for (const email of recentMembers.filter((e) => members.includes(e))) {
+    problems.push(`${path}.recentMembers: ${email} ya está en members`);
+  }
+  return name ? { name, members, formerMembers, recentMembers } : undefined;
 }
 
 function parseCourse(
@@ -300,20 +306,28 @@ function parseAssignments(
   courses: SeedCourse[],
   problems: Problems,
 ): SeedAssignment[] {
+  const teamCourses = new Set<string>();
   const assigned = new Set<string>();
   return asOptionalArray(value, path, problems)
     .map((raw, i) => {
       const p = `${path}[${i}]`;
       const assignment = parseAssignment(raw, p, teams, courses, problems);
       if (!assignment) return undefined;
-      const team = teams.find((t) => t.name === assignment.team)!;
-      for (const email of team.members) {
-        const key = `${email}|${assignment.course}|${assignment.version}`;
-        if (assigned.has(key)) {
-          problems.push(`${p}: ${email} ya tiene asignada la versión ${assignment.version} de "${assignment.course}"`);
-        }
-        assigned.add(key);
+      const version = `la versión ${assignment.version} de "${assignment.course}"`;
+      const teamKey = `${assignment.team}|${assignment.course}|${assignment.version}`;
+      if (teamCourses.has(teamKey)) {
+        problems.push(`${p}: el equipo "${assignment.team}" ya tiene asignada ${version}`);
       }
+      teamCourses.add(teamKey);
+      // Un colaborador en dos equipos con el mismo curso tiene un solo seguimiento: el del primero.
+      const keyOf = (email: string) => `${email}|${assignment.course}|${assignment.version}`;
+      for (const { email } of assignment.progress) {
+        if (assigned.has(keyOf(email))) {
+          problems.push(`${p}: ${email} ya recibió ${version} por otro equipo; su progreso va en esa asignación`);
+        }
+      }
+      const team = teams.find((t) => t.name === assignment.team)!;
+      for (const email of team.members) assigned.add(keyOf(email));
       return assignment;
     })
     .filter(isDefined);
