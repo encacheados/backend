@@ -138,6 +138,8 @@ El backend publica el contrato en formato OpenAPI y una página de Swagger UI pa
 | `GET` | [`/api/me/workspaces`](#get-apimeworkspaces) | Token |
 | `GET` | [`/api/me/assignments`](#get-apimeassignments) | Token + workspace |
 | `GET` | [`/api/me/courses`](#get-apimecourses) | Token + workspace + colaborador o instructor |
+| `PATCH` | [`/api/me`](#patch-apime) | Token |
+| `PATCH` | [`/api/me/password`](#patch-apimepassword) | Token |
 | `GET` | [`/api/workspaces/context`](#get-apiworkspacescontext) | Token + workspace |
 | `GET` | [`/api/workspaces/members`](#get-apiworkspacesmembers) | Token + workspace + admin |
 | `GET` | [`/api/workspaces/members/lookup`](#get-apiworkspacesmemberslookup) | Token + workspace + admin |
@@ -433,6 +435,79 @@ Una asignación con el plazo vencido sigue contando mientras su estado no sea `e
 | `403` | `Solo colaboradores e instructores tienen cursos propios` | El usuario es `admin` del workspace. |
 
 También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+### `PATCH /api/me`
+
+Edita el nombre y el email de la cuenta del usuario autenticado. **Requiere token.** No usa `X-Workspace-Id`: la cuenta es la misma en todos los workspaces. La contraseña se cambia con [`PATCH /api/me/password`](#patch-apimepassword).
+
+**Body:** todos opcionales, pero debe venir al menos uno. Las reglas son las mismas de [`POST /api/auth/signup`](#post-apiauthsignup).
+
+| Campo | Tipo | Reglas |
+|---|---|---|
+| `name` | string | No vacío. Se le quitan los espacios de los extremos. |
+| `email` | string | Email válido y no usado por otra cuenta. Se guarda en minúsculas y es el que se usa para iniciar sesión. |
+El `rut` no se puede cambiar y la contraseña no se cambia aquí: si viene `rut` o `password`, responde `400`.
+
+```json
+{ "name": "Ana María Rojas" }
+```
+
+**Respuesta `200 OK`**
+
+Devuelve el [usuario](#modelos-compartidos) actualizado:
+
+```json
+{
+  "id": "6f1c2b9e-3a4d-4e5f-8a7b-1c2d3e4f5a6b",
+  "name": "Ana María Rojas",
+  "email": "ana.rojas@andes.example",
+  "rut": "15234567-4"
+}
+```
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Envía al menos un campo para actualizar` | El body está vacío. |
+| `400` | `["email must be an email", ...]` | Algún campo no cumple sus reglas. |
+| `400` | `["property password should not exist"]` | Se envió `rut`, `password` u otro campo no documentado. |
+| `409` | `Ya existe un usuario con ese email` | Otra cuenta ya usa ese email. |
+
+También aplican los [errores comunes de rutas protegidas](#errores-comunes).
+
+### `PATCH /api/me/password`
+
+Cambia la contraseña del usuario autenticado, pidiendo la actual. **Requiere token.** No usa `X-Workspace-Id`.
+
+**Body**
+
+| Campo | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `currentPassword` | string | Sí | La contraseña vigente. |
+| `newPassword` | string | Sí | Entre 8 y 72 caracteres, igual que en [`POST /api/auth/signup`](#post-apiauthsignup). |
+
+```json
+{
+  "currentPassword": "secreto123",
+  "newPassword": "otra-clave-123"
+}
+```
+
+**Respuesta `204 No Content`**, sin body. Desde ese momento solo sirve la contraseña nueva para iniciar sesión.
+
+Cambiar la contraseña no invalida los tokens ya emitidos: siguen sirviendo hasta que vencen.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `La contraseña actual no es correcta` | `currentPassword` no coincide. No se cambia nada. |
+| `400` | `["newPassword must be longer than or equal to 8 characters", ...]` | Falta un campo o `newPassword` no cumple sus reglas. |
+
+Una contraseña actual incorrecta responde `400` y no `401`, para que el frontend no lo confunda con una sesión vencida.
+
+También aplican los [errores comunes de rutas protegidas](#errores-comunes).
 
 ---
 
