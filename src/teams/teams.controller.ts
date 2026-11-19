@@ -9,6 +9,7 @@ import { WorkspaceAdminGuard } from '../workspaces/workspace-admin.guard';
 import { AssignMembersDto } from './dto/assign-members.dto';
 import { CreateTeamDto } from './dto/create-team.dto';
 import { ListTeamsQueryDto } from './dto/list-teams-query.dto';
+import { RemoveMembersDto } from './dto/remove-members.dto';
 import { TeamCreationResponse, TeamList } from './team.response';
 import { TeamsService } from './teams.service';
 
@@ -58,5 +59,22 @@ export class TeamsController {
     @Body() dto: AssignMembersDto,
   ): Promise<void> {
     return this.teamsService.assignMembers(workspaceId, user.id, dto.teamId, dto.membersIds);
+  }
+
+  @ApiWorkspaceErrors({
+    400: [
+      'teamId falta o no es un UUID',
+      'membersIds falta, está vacío o tiene elementos que no son UUID',
+    ],
+    403: [ADMIN_REQUIRED],
+    404: ['El equipo no existe en este workspace'],
+  })
+  @Patch('remove-members')
+  removeMembers(
+    @CurrentWorkspace() workspaceId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: RemoveMembersDto,
+  ): Promise<void> {
+    return this.teamsService.removeMembers(workspaceId, user.id, dto);
   }
 }

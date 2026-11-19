@@ -13,7 +13,7 @@ describe('TeamsService', () => {
   const tx = {
     userWorkspace: { findMany: jest.fn() },
     team: { create: jest.fn(), findUnique: jest.fn() },
-    teamUser: { findMany: jest.fn(), createMany: jest.fn() },
+    teamUser: { findMany: jest.fn(), createMany: jest.fn(), updateMany: jest.fn() },
     auditEvent: { create: jest.fn(), createMany: jest.fn() },
   };
   const tenantPrisma = { team: { findMany: jest.fn() }, $transaction: jest.fn() };
@@ -401,6 +401,75 @@ describe('TeamsService', () => {
       await expect(
         service.assignMembers(workspaceId, adminId, teamId, memberIds),
       ).rejects.toBe(error);
+    });
+  });
+
+  describe('removeMembers', () => {
+    const remove = (membersIds: string[] = memberIds) =>
+      service.removeMembers(workspaceId, adminId, { teamId, membersIds });
+    const activeMember = (userId: string, email: string) => ({
+      userId,
+      membership: { user: { email } },
+    });
+
+    beforeEach(() => {
+      tx.teamUser.findMany.mockResolvedValue([
+        activeMember(anaId, 'ana@mail.cl'),
+        activeMember(beaId, 'bea@mail.cl'),
+      ]);
+    });
+
+    it('marca la salida solo de las membresías activas de los usuarios pedidos', async () => {
+      await remove();
+
+      expect(tx.teamUser.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { teamId, userId: { in: memberIds }, leftAt: null } }),
+      );
+      expect(tx.teamUser.updateMany).toHaveBeenCalledWith({
+        where: { teamId, userId: { in: memberIds }, leftAt: null },
+        data: { leftAt: expect.any(Date) },
+      });
+    });
+
+    it('registra la salida de cada miembro retirado', async () => {
+      await remove();
+
+      expect(tx.auditEvent.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            workspaceId,
+            authorUserId: adminId,
+            entityType: 'user',
+            entityId: anaId,
+            description: 'Usuario ana@mail.cl retirado del equipo "Ventas"',
+          },
+          expect.objectContaining({ entityId: beaId }),
+        ],
+      });
+    });
+
+    it('ignora los ids repetidos', async () => {
+      await remove([anaId, anaId]);
+
+      expect(tx.teamUser.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ userId: { in: [anaId] } }) }),
+      );
+    });
+
+    it('no escribe nada si nadie de la lista es miembro activo', async () => {
+      tx.teamUser.findMany.mockResolvedValue([]);
+
+      await remove();
+
+      expect(tx.teamUser.updateMany).not.toHaveBeenCalled();
+      expect(tx.auditEvent.createMany).not.toHaveBeenCalled();
+    });
+
+    it('responde 404 si el equipo no existe en el workspace', async () => {
+      tx.team.findUnique.mockResolvedValue(null);
+
+      await expect(remove()).rejects.toBeInstanceOf(NotFoundException);
+      expect(tx.teamUser.updateMany).not.toHaveBeenCalled();
     });
   });
 });
