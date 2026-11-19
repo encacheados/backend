@@ -122,6 +122,7 @@ model UserWorkspace {
   auditEvents     AuditEvent[]
   assignments     CourseAssignment[] @relation("AssignmentAssignee")
   assignmentsMade CourseAssignment[] @relation("AssignmentAssigner")
+  teamCoursesMade TeamCourse[]
   coursesTaught Course[] @relation("CourseInstructor")
 
   @@id([userId, workspaceId])
@@ -141,6 +142,7 @@ model Team {
 
   members     TeamUser[]
   assignments CourseAssignment[]
+  courses     TeamCourse[]
 
   @@unique([workspaceId, name])
   // Destino de la FK compuesta desde team_users
@@ -229,6 +231,7 @@ model CourseVersion {
   modules     Module[]
   questions   Question[]
   assignments CourseAssignment[]
+  teamCourses TeamCourse[]
 
   @@unique([courseId, versionNumber])
   @@unique([courseId], where: { status: "published" }, map: "course_versions_one_published_uq")
@@ -309,6 +312,26 @@ model QuestionOption {
 }
 
 // ───────────── Asignaciones de cursos ─────────────
+
+// Cursos asignados a un equipo: la membresía activa en el equipo concede el acceso
+model TeamCourse {
+  teamId          String    @map("team_id") @db.Uuid
+  courseVersionId String    @map("course_version_id") @db.Uuid
+  workspaceId     String    @map("workspace_id") @db.Uuid
+  assignedBy      String    @map("assigned_by") @db.Uuid
+  assignedAt      DateTime  @default(now()) @map("assigned_at") @db.Timestamptz
+  dueAt           DateTime? @map("due_at") @db.Timestamptz
+
+  team          Team          @relation(fields: [teamId, workspaceId], references: [id, workspaceId], onDelete: Restrict, map: "fk_team_courses_team")
+  assigner      UserWorkspace @relation(fields: [assignedBy, workspaceId], references: [userId, workspaceId], onDelete: Restrict, map: "fk_team_courses_assigned_by")
+  // El curso de la versión debe ser de este workspace (trigger trg_team_courses_workspace, migración manual)
+  courseVersion CourseVersion @relation(fields: [courseVersionId], references: [id], onDelete: Restrict, map: "fk_team_courses_course_version")
+
+  @@id([teamId, courseVersionId])
+  @@index([courseVersionId])
+  @@index([assignedBy, workspaceId])
+  @@map("team_courses")
+}
 
 model CourseAssignment {
   id              BigInt           @id @default(autoincrement())
