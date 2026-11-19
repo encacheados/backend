@@ -211,14 +211,18 @@ describe('Edición de cursos (e2e)', () => {
         const published = await prisma.courseVersion.findFirstOrThrow({
           where: { courseId, status: VersionStatus.published },
         });
-        await prisma.courseAssignment.create({
-          data: {
-            workspaceId: data.workspaceA,
-            teamId: data.teamA,
-            userId: data.collaboratorA,
-            assignedBy: data.adminA,
-            courseVersionId: published.id,
-          },
+        const link = {
+          workspaceId: data.workspaceA,
+          teamId: data.teamA,
+          assignedBy: data.adminA,
+          courseVersionId: published.id,
+        };
+        await prisma.courseAssignment.create({ data: { ...link, userId: data.collaboratorA } });
+        await call('get', `/courses/${courseId}/questions`, 'collaboratorA').expect(403);
+
+        await prisma.teamCourse.create({ data: link });
+        await prisma.teamUser.create({
+          data: { teamId: data.teamA, userId: data.collaboratorA, workspaceId: data.workspaceA },
         });
 
         const { body } = await call('get', `/courses/${courseId}/questions`, 'collaboratorA').expect(200);
@@ -229,6 +233,21 @@ describe('Edición de cursos (e2e)', () => {
         await call('get', `/courses/${courseId}/evaluation`, 'collaboratorA').expect(200);
         const course = await call('get', `/courses/${courseId}`, 'collaboratorA').expect(200);
         expect(course.body).not.toHaveProperty('readiness');
+      });
+
+      it('al salir del equipo pierde el acceso aunque conserve su asignación', async () => {
+        await prisma.teamUser.updateMany({
+          where: { teamId: data.teamA, userId: data.collaboratorA, leftAt: null },
+          data: { leftAt: new Date() },
+        });
+
+        await call('get', `/courses/${courseId}`, 'collaboratorA').expect(403);
+        await call('get', `/courses/${courseId}/modules`, 'collaboratorA').expect(403);
+        await call('get', `/courses/${courseId}/questions`, 'collaboratorA').expect(403);
+        await call('get', `/courses/${courseId}/evaluation`, 'collaboratorA').expect(403);
+        await expect(
+          prisma.courseAssignment.count({ where: { userId: data.collaboratorA } }),
+        ).resolves.toBe(1);
       });
     });
   });
