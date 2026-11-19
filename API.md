@@ -690,9 +690,11 @@ También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 Desactiva la membresía de una persona en el workspace. **Requiere token y ser `admin` activo del workspace.** Es un borrado lógico: la membresía queda con `status: inactive` y se guarda la fecha en `deactivatedAt`. No se borra la cuenta ni el historial.
 
 - **Acceso:** desde ese momento la persona recibe `403` en las rutas del workspace y el workspace deja de aparecer en su [`GET /api/me/workspaces`](#get-apimeworkspaces). Su cuenta y sus otros workspaces no cambian.
+- **Cursos:** si la persona era instructor de cursos del workspace, esos cursos quedan sin instructor (`instructor: null`), igual que con [`DELETE /api/courses/:courseId/instructor`](#delete-apicoursescourseidinstructor). Se registra un evento por curso. Hasta que se les asigne otro instructor, nadie puede editar su borrador ni publicarlos.
 - **Reactivar:** [`POST /api/workspaces/members`](#post-apiworkspacesmembers) con su RUT reactiva la membresía con el `role` que se envíe.
 - **Repetir:** si la membresía ya estaba inactiva, responde `204` sin cambios y mantiene la fecha original.
 - **Auditoría:** cada desactivación queda registrada como evento del workspace.
+- **Reactivar no devuelve los cursos:** al reactivar a la persona, sus cursos siguen sin instructor y hay que asignárselos de nuevo.
 
 **Parámetros de ruta**
 

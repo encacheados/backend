@@ -167,6 +167,34 @@ export class WorkspacesService {
           description: `Usuario ${userId} desactivado del workspace`,
         },
       });
+      await this.unassignFromCourses(tx, workspaceId, authorId, userId);
+    });
+  }
+
+  private async unassignFromCourses(
+    tx: Prisma.TransactionClient,
+    workspaceId: string,
+    authorId: string,
+    userId: string,
+  ): Promise<void> {
+    const courses = await tx.course.findMany({
+      where: { instructorId: userId },
+      select: { id: true, title: true },
+    });
+    if (courses.length === 0) return;
+
+    await tx.course.updateMany({
+      where: { id: { in: courses.map(({ id }) => id) }, instructorId: userId },
+      data: { instructorId: null },
+    });
+    await tx.auditEvent.createMany({
+      data: courses.map(({ id, title }) => ({
+        workspaceId,
+        authorUserId: authorId,
+        entityType: EntityType.course,
+        entityId: id,
+        description: `Usuario ${userId} quitado como instructor del curso "${title}" al desactivarlo del workspace`,
+      })),
     });
   }
 

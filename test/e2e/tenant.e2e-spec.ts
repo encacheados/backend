@@ -2032,6 +2032,50 @@ describe('Multi-tenant (e2e)', () => {
         .expect(200, []);
     });
 
+    it('quita al instructor desactivado de sus cursos y registra cada uno', async () => {
+      const assignCourse = async (rut: string) => {
+        const { body: course } = await request(app.getHttpServer())
+          .post(coursesPath)
+          .set('Authorization', tokens.adminA)
+          .set('X-Workspace-Id', data.workspaceA)
+          .send({ title: `Curso ${randomUserData().name}`, passingScore: 70 })
+          .expect(201);
+        await request(app.getHttpServer())
+          .post(`${coursesPath}/${course.id}/instructor`)
+          .set('Authorization', tokens.adminA)
+          .set('X-Workspace-Id', data.workspaceA)
+          .send({ instructorRut: rut })
+          .expect(201);
+        return course.id as string;
+      };
+      const instructor = await signup();
+      const other = await signup();
+      await addMember(instructor.account.rut, 'instructor').expect(201);
+      await addMember(other.account.rut, 'instructor').expect(201);
+      const courses = [
+        await assignCourse(instructor.account.rut),
+        await assignCourse(instructor.account.rut),
+      ];
+      const otherCourse = await assignCourse(other.account.rut);
+
+      await deactivate(instructor.id).expect(204);
+
+      await expect(
+        prisma.course.findMany({ where: { id: { in: courses } }, select: { instructorId: true } }),
+      ).resolves.toEqual([{ instructorId: null }, { instructorId: null }]);
+      await expect(prisma.course.findUnique({ where: { id: otherCourse } })).resolves.toMatchObject({
+        instructorId: other.id,
+      });
+      await expect(
+        prisma.auditEvent.count({
+          where: {
+            entityId: { in: courses },
+            description: { contains: 'al desactivarlo del workspace' },
+          },
+        }),
+      ).resolves.toBe(2);
+    });
+
     it('se puede reactivar agregando de nuevo a la persona', async () => {
       const { account, id } = await signup();
       await addMember(account.rut).expect(201);

@@ -19,7 +19,8 @@ describe('WorkspacesService', () => {
       update: jest.fn(),
       updateMany: jest.fn(),
     },
-    auditEvent: { create: jest.fn() },
+    course: { findMany: jest.fn(), updateMany: jest.fn() },
+    auditEvent: { create: jest.fn(), createMany: jest.fn() },
   };
   const prisma = { userWorkspace: { findMany: jest.fn() }, workspace: { findUnique: jest.fn() } };
   const tenantPrisma = {
@@ -314,6 +315,10 @@ describe('WorkspacesService', () => {
   });
 
   describe('deactivateMember', () => {
+    beforeEach(() => {
+      tx.course.findMany.mockResolvedValue([]);
+    });
+
     it('desactiva la membresía activa y registra cuándo', async () => {
       tx.userWorkspace.updateMany.mockResolvedValue({ count: 1 });
 
@@ -338,12 +343,43 @@ describe('WorkspacesService', () => {
       });
     });
 
+    it('quita a la persona como instructor de sus cursos y registra cada uno', async () => {
+      tx.userWorkspace.updateMany.mockResolvedValue({ count: 1 });
+      tx.course.findMany.mockResolvedValue([
+        { id: 'curso-1', title: 'Inducción' },
+        { id: 'curso-2', title: 'Seguridad' },
+      ]);
+
+      await service.deactivateMember(workspaceId, adminId, userId);
+      expect(tx.course.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { instructorId: userId } }),
+      );
+      expect(tx.course.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['curso-1', 'curso-2'] }, instructorId: userId },
+        data: { instructorId: null },
+      });
+      expect(tx.auditEvent.createMany).toHaveBeenCalledWith({
+        data: ['curso-1', 'curso-2'].map((entityId) =>
+          expect.objectContaining({ entityType: 'course', entityId, authorUserId: adminId }),
+        ),
+      });
+    });
+
+    it('no toca los cursos si la persona no es instructor de ninguno', async () => {
+      tx.userWorkspace.updateMany.mockResolvedValue({ count: 1 });
+
+      await service.deactivateMember(workspaceId, adminId, userId);
+      expect(tx.course.updateMany).not.toHaveBeenCalled();
+      expect(tx.auditEvent.createMany).not.toHaveBeenCalled();
+    });
+
     it('no cambia nada si la membresía ya estaba inactiva', async () => {
       tx.userWorkspace.updateMany.mockResolvedValue({ count: 0 });
       tx.userWorkspace.findUnique.mockResolvedValue({ status: 'inactive' });
 
       await expect(service.deactivateMember(workspaceId, adminId, userId)).resolves.toBeUndefined();
       expect(tx.auditEvent.create).not.toHaveBeenCalled();
+      expect(tx.course.findMany).not.toHaveBeenCalled();
     });
 
     it('responde 404 si la persona no es miembro del workspace', async () => {
