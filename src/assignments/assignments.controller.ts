@@ -19,12 +19,17 @@ export class AssignmentsController {
   @ApiWorkspaceErrors({
     400: [
       'courseId o teamId faltan o no son UUID',
-      'dueAt no es ISO 8601 con zona horaria o no es futura',
+      'dueAt no es ISO 8601 con zona horaria o vence en menos de 24 horas',
       'Ningún miembro actual del equipo es colaborador activo',
+      'El equipo ya tiene el curso y su plazo vence en menos de 24 horas',
     ],
     403: [ADMIN_REQUIRED],
     404: ['El curso o el equipo no existen en este workspace'],
-    409: ['El curso no tiene una versión publicada'],
+    409: [
+      'El curso no tiene una versión publicada',
+      'El curso ya está asignado a todos los colaboradores del equipo',
+      'Otra solicitud asignó el curso al equipo al mismo tiempo; basta con reintentar',
+    ],
   })
   @Post()
   @UseGuards(WorkspaceAdminGuard)

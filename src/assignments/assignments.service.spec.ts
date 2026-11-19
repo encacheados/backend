@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { Prisma } from '../generated/prisma/client';
 import { TENANT_PRISMA } from '../prisma/tenant-prisma';
 import { AssignmentsService } from './assignments.service';
 
@@ -9,7 +10,8 @@ describe('AssignmentsService', () => {
     course: { findUnique: jest.fn() },
     team: { findUnique: jest.fn() },
     teamUser: { findMany: jest.fn() },
-    courseAssignment: { findMany: jest.fn(), updateMany: jest.fn(), createMany: jest.fn() },
+    teamCourse: { findUnique: jest.fn(), create: jest.fn() },
+    courseAssignment: { findMany: jest.fn(), createMany: jest.fn() },
     auditEvent: { create: jest.fn() },
   };
   const tenantPrisma = { $transaction: jest.fn(), courseAssignment: { findMany: jest.fn() } };
@@ -150,9 +152,10 @@ describe('AssignmentsService', () => {
     const otherUserId = '4a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
     const dto = { courseId, teamId };
     const assign = (body: object = dto) => service.assignToTeam(workspaceId, adminId, body as never);
+    const inHours = (hours: number) => new Date(Date.now() + hours * 3_600_000);
 
     const expectNoWrites = () => {
-      expect(tx.courseAssignment.updateMany).not.toHaveBeenCalled();
+      expect(tx.teamCourse.create).not.toHaveBeenCalled();
       expect(tx.courseAssignment.createMany).not.toHaveBeenCalled();
       expect(tx.auditEvent.create).not.toHaveBeenCalled();
     };
@@ -167,8 +170,8 @@ describe('AssignmentsService', () => {
       });
       tx.team.findUnique.mockResolvedValue({ name: 'Ventas' });
       tx.teamUser.findMany.mockResolvedValue([{ userId }, { userId: otherUserId }]);
+      tx.teamCourse.findUnique.mockResolvedValue(null);
       tx.courseAssignment.findMany.mockResolvedValue([]);
-      tx.courseAssignment.updateMany.mockResolvedValue({ count: 0 });
       tx.courseAssignment.createMany.mockResolvedValue({ count: 2 });
     });
 
@@ -198,59 +201,112 @@ describe('AssignmentsService', () => {
       );
     });
 
-    it('crea las asignaciones sobre la versión publicada e informa los conteos', async () => {
-      await expect(assign()).resolves.toEqual({
-        courseId,
-        teamId,
-        dueAt: null,
-        createdAssignmentsCount: 2,
-        skippedAssignmentsCount: 0,
+    describe('equipo sin el curso', () => {
+      it('registra el curso en el equipo con el plazo recibido', async () => {
+        const due = inHours(48);
+
+        await assign({ ...dto, dueAt: due.toISOString() });
+
+        expect(tx.teamCourse.findUnique).toHaveBeenCalledWith({
+          where: { teamId_courseVersionId: { teamId, courseVersionId } },
+          select: { dueAt: true },
+        });
+        expect(tx.teamCourse.create).toHaveBeenCalledWith({
+          data: { workspaceId, teamId, courseVersionId, assignedBy: adminId, dueAt: due },
+        });
       });
-      expect(tx.courseAssignment.createMany).toHaveBeenCalledWith({
-        data: [userId, otherUserId].map((id) => ({
-          workspaceId,
+
+      it('crea las asignaciones sobre la versión publicada e informa los conteos', async () => {
+        await expect(assign()).resolves.toEqual({
+          courseId,
           teamId,
-          userId: id,
-          courseVersionId,
-          assignedBy: adminId,
           dueAt: null,
-        })),
-        skipDuplicates: true,
+          createdAssignmentsCount: 2,
+          skippedAssignmentsCount: 0,
+        });
+        expect(tx.courseAssignment.createMany).toHaveBeenCalledWith({
+          data: [userId, otherUserId].map((id) => ({
+            workspaceId,
+            teamId,
+            userId: id,
+            courseVersionId,
+            assignedBy: adminId,
+            dueAt: null,
+          })),
+          skipDuplicates: true,
+        });
+      });
+
+      it('omite a quien ya tiene la versión por otro equipo, pero registra el curso igual', async () => {
+        tx.courseAssignment.findMany.mockResolvedValue([{ userId }, { userId: otherUserId }]);
+        tx.courseAssignment.createMany.mockResolvedValue({ count: 0 });
+
+        await expect(assign()).resolves.toMatchObject({
+          createdAssignmentsCount: 0,
+          skippedAssignmentsCount: 2,
+        });
+        expect(tx.teamCourse.create).toHaveBeenCalled();
+        expect(tx.auditEvent.create).toHaveBeenCalled();
       });
     });
 
-    it('omite a quien ya tiene la versión publicada, en cualquier estado', async () => {
-      tx.courseAssignment.findMany.mockResolvedValue([{ userId }]);
-      tx.courseAssignment.createMany.mockResolvedValue({ count: 1 });
+    describe('equipo que ya tiene el curso', () => {
+      it('asigna solo a los miembros que faltan con el plazo del equipo', async () => {
+        const teamDue = inHours(72);
+        tx.teamCourse.findUnique.mockResolvedValue({ dueAt: teamDue });
+        tx.courseAssignment.findMany.mockResolvedValue([{ userId }]);
+        tx.courseAssignment.createMany.mockResolvedValue({ count: 1 });
 
-      await expect(assign()).resolves.toMatchObject({
-        createdAssignmentsCount: 1,
-        skippedAssignmentsCount: 1,
+        await expect(assign({ ...dto, dueAt: inHours(200).toISOString() })).resolves.toMatchObject({
+          dueAt: teamDue,
+          createdAssignmentsCount: 1,
+          skippedAssignmentsCount: 1,
+        });
+        expect(tx.teamCourse.create).not.toHaveBeenCalled();
+        expect(tx.courseAssignment.createMany.mock.calls[0][0].data).toEqual([
+          expect.objectContaining({ userId: otherUserId, dueAt: teamDue }),
+        ]);
       });
-      expect(tx.courseAssignment.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { userId: { in: [userId, otherUserId] }, courseVersionId },
-        }),
-      );
-      expect(tx.courseAssignment.createMany.mock.calls[0][0].data).toEqual([
-        expect.objectContaining({ userId: otherUserId }),
-      ]);
+
+      it('responde 409 si no falta ningún miembro', async () => {
+        tx.teamCourse.findUnique.mockResolvedValue({ dueAt: null });
+        tx.courseAssignment.findMany.mockResolvedValue([{ userId }, { userId: otherUserId }]);
+
+        await expect(assign()).rejects.toThrow(
+          new ConflictException('El curso ya está asignado a todos los colaboradores del equipo'),
+        );
+        expectNoWrites();
+      });
+
+      it('responde 400 si el plazo del equipo vence en menos de 24 horas', async () => {
+        tx.teamCourse.findUnique.mockResolvedValue({ dueAt: inHours(10) });
+        tx.courseAssignment.findMany.mockResolvedValue([{ userId }]);
+
+        await expect(assign()).rejects.toThrow(
+          new BadRequestException('El plazo del equipo vence en menos de 24 horas'),
+        );
+        expectNoWrites();
+      });
+
+      it('no audita si otra solicitud ya creó las asignaciones', async () => {
+        tx.teamCourse.findUnique.mockResolvedValue({ dueAt: null });
+        tx.courseAssignment.findMany.mockResolvedValue([{ userId }]);
+        tx.courseAssignment.createMany.mockResolvedValue({ count: 0 });
+
+        await assign();
+
+        expect(tx.auditEvent.create).not.toHaveBeenCalled();
+      });
     });
 
-    it('expira solo las asignaciones sin terminar del curso de quienes reciben la nueva', async () => {
-      tx.courseAssignment.findMany.mockResolvedValue([{ userId }]);
-      tx.courseAssignment.createMany.mockResolvedValue({ count: 1 });
-
+    it('busca entre los miembros activos a quienes ya tienen el curso, en cualquier versión', async () => {
       await assign();
 
-      expect(tx.courseAssignment.updateMany).toHaveBeenCalledWith({
-        where: {
-          userId: { in: [otherUserId] },
-          status: { in: ['pending', 'in_progress'] },
-          courseVersion: { courseId },
-        },
-        data: { status: 'expired' },
-      });
+      expect(tx.courseAssignment.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { userId: { in: [userId, otherUserId] }, courseVersion: { courseId } },
+        }),
+      );
     });
 
     it('cuenta como omitida una asignación creada por otra solicitud simultánea', async () => {
@@ -262,12 +318,14 @@ describe('AssignmentsService', () => {
       });
     });
 
-    it('convierte el plazo a fecha y lo guarda en cada asignación', async () => {
-      const due = new Date(Date.now() + 86_400_000);
-      const offsetDue = due.toISOString();
+    it('responde 409 si otra solicitud registró el curso en el equipo al mismo tiempo', async () => {
+      tx.teamCourse.create.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('duplicado', { code: 'P2002', clientVersion: 'test' }),
+      );
 
-      await expect(assign({ ...dto, dueAt: offsetDue })).resolves.toMatchObject({ dueAt: due });
-      expect(tx.courseAssignment.createMany.mock.calls[0][0].data[0].dueAt).toEqual(due);
+      await expect(assign()).rejects.toThrow(
+        new ConflictException('Otra solicitud asignó el curso al equipo al mismo tiempo'),
+      );
     });
 
     it('registra el evento de auditoría sobre el curso', async () => {
@@ -279,25 +337,17 @@ describe('AssignmentsService', () => {
           authorUserId: adminId,
           entityType: 'course',
           entityId: courseId,
-          description: 'Curso "Inducción" asignado a 2 miembros del equipo "Ventas"',
+          description: 'Curso "Inducción" asignado al equipo "Ventas" (2 miembros nuevos)',
         },
       });
     });
 
-    it('responde sin auditar si todos los miembros ya tienen la versión', async () => {
-      tx.courseAssignment.findMany.mockResolvedValue([{ userId }, { userId: otherUserId }]);
-      tx.courseAssignment.createMany.mockResolvedValue({ count: 0 });
-
-      await expect(assign()).resolves.toMatchObject({
-        createdAssignmentsCount: 0,
-        skippedAssignmentsCount: 2,
-      });
-      expect(tx.auditEvent.create).not.toHaveBeenCalled();
-    });
-
-    it('rechaza un plazo pasado sin abrir la transacción', async () => {
-      await expect(assign({ ...dto, dueAt: '2020-01-01T00:00:00Z' })).rejects.toBeInstanceOf(
-        BadRequestException,
+    it.each([
+      ['pasado', '2020-01-01T00:00:00Z'],
+      ['a menos de 24 horas', new Date(Date.now() + 3_600_000).toISOString()],
+    ])('rechaza un plazo %s sin abrir la transacción', async (_case, dueAt) => {
+      await expect(assign({ ...dto, dueAt })).rejects.toThrow(
+        new BadRequestException('El plazo debe estar al menos 24 horas en el futuro'),
       );
       expect(tenantPrisma.$transaction).not.toHaveBeenCalled();
     });

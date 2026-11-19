@@ -387,7 +387,7 @@ Lista los cursos asignados al usuario autenticado en el workspace del header. **
 
 La lista viene ordenada por `dueAt` ascendente, con las asignaciones sin plazo al final. Si el usuario no tiene asignaciones, devuelve `[]`.
 
-Una persona tiene como máximo una asignación por versión de un curso. Si tiene asignaciones de distintas versiones, cada una aparece por separado, con su propio `assignmentId` y avance.
+Una persona tiene como máximo una asignación por curso.
 
 **Errores:** solo los [comunes de rutas de workspace](#errores-comunes).
 
@@ -793,7 +793,7 @@ El admin crea el curso y le asigna un instructor (rutas de [cursos](#cursos)). D
 **Reglas**
 
 - **Quién edita:** solo el instructor asignado al curso. El `admin`, los demás instructores y los colaboradores reciben `403`.
-- **Quién lee** (`GET`): el instructor asignado y los colaboradores con una asignación vigente (no `expired`) del curso. Los colaboradores no ven `isCorrect` en las preguntas ni `readiness` en el curso. El `admin` ve los cursos con [`GET /api/courses`](#get-apicourses).
+- **Quién lee** (`GET`): el instructor asignado y los colaboradores con una asignación del curso que además son miembros activos de algún equipo que tiene el curso. Un plazo vencido no quita la lectura. Los colaboradores no ven `isCorrect` en las preguntas ni `readiness` en el curso. El `admin` ve los cursos con [`GET /api/courses`](#get-apicourses).
 - **Versión:** el curso tiene versiones (ver `status` en [`GET /api/courses`](#get-apicourses)). Solo se edita la versión en borrador (`draft`). Al [publicar](#post-apicoursescourseidpublish), el borrador pasa a `published` y el curso **ya no se puede editar**: cualquier escritura responde `409`.
 - **Qué versión se lee:** el instructor lee el borrador o, si no hay, la versión publicada. Un colaborador lee la versión que tiene asignada.
 - **Nombres:** estas rutas usan `name` para el curso y los módulos, como pidió el frontend, y `passingScore` para el puntaje de aprobación en todas partes. Las rutas anteriores de cursos (`GET` y `POST /api/courses`, `GET /api/me/courses`) siguen usando `title`. Es el mismo dato.
@@ -1387,22 +1387,20 @@ Agrega miembros a un equipo existente. Es idempotente: se puede enviar la lista 
 
 ### `POST /api/assignments`
 
-Asigna un curso a los miembros de un equipo, sobre la versión publicada del curso. **Requiere token, `X-Workspace-Id` y ser `admin` activo del workspace.**
+Asigna un curso a un equipo, sobre la versión publicada del curso, y crea el seguimiento de sus miembros. **Requiere token, `X-Workspace-Id` y ser `admin` activo del workspace.**
+
+**Curso del equipo:** la primera vez queda registrado que el equipo tiene el curso, con el plazo recibido. Un colaborador accede al curso mientras sea miembro activo de algún equipo que lo tenga. Si el equipo ya tenía el curso, la solicitud solo asigna a los colaboradores que aún no lo tienen (por ejemplo, alguien que se unió después), con el plazo que ya tiene el equipo: el `dueAt` recibido se ignora.
 
 **A quiénes se asigna:** a los colaboradores (`collaborator`) activos que hoy están en el equipo. Instructores, administradores, miembros inactivos y personas que salieron del equipo no reciben la asignación ni cuentan en la respuesta.
 
-Una persona tiene como máximo una asignación por versión de un curso. Para cada colaborador del equipo pasa lo siguiente:
+Una persona tiene como máximo una asignación por curso, aunque pertenezca a varios equipos que lo tienen. Para cada colaborador del equipo pasa lo siguiente:
 
 | Situación | Resultado |
 |---|---|
-| No tiene asignaciones del curso | Se crea la asignación en estado `pending`. |
-| Ya tiene la versión publicada, en cualquier estado y por cualquier equipo | Se omite y su asignación no cambia. Cuenta en `skippedAssignmentsCount`. |
-| Tiene una versión anterior `pending` o `in_progress` | Esa asignación pasa a `expired` y conserva su avance. Se crea la nueva, con avance 0. |
-| Tiene una versión anterior `completed` o `expired` | Esa asignación no cambia. Se crea la nueva, con avance 0. |
+| No tiene asignación del curso | Se crea la asignación en estado `pending`. |
+| Ya tiene el curso, en cualquier estado y por cualquier equipo | Se omite y su asignación no cambia. Cuenta en `skippedAssignmentsCount`. |
 
-Una asignación vencida de la versión publicada no se puede reasignar, porque esa persona ya tiene la versión. Una asignación que pasa a `expired` por una versión nueva sigue contando como no cumplida en la [regla de cumplimiento](#regla-de-cumplimiento) cuando vence su plazo.
-
-Si se crea al menos una asignación, queda registrado un evento de auditoría del curso.
+Si el equipo recibe el curso o se crea al menos una asignación, queda registrado un evento de auditoría del curso.
 
 **Body**
 
@@ -1410,7 +1408,7 @@ Si se crea al menos una asignación, queda registrado un evento de auditoría de
 |---|---|---|---|
 | `courseId` | string (UUID) | Sí | Curso del workspace del header, con una versión publicada. |
 | `teamId` | string (UUID) | Sí | Equipo del workspace del header, con al menos un colaborador activo. |
-| `dueAt` | string | No | Plazo en ISO 8601, con zona horaria (`Z` o un offset como `-03:00`) y fecha futura. Si se omite, la asignación no tiene plazo. |
+| `dueAt` | string | No | Plazo en ISO 8601, con zona horaria (`Z` o un offset como `-03:00`), al menos 24 horas en el futuro. Si se omite, el curso no tiene plazo para el equipo. Se ignora si el equipo ya tenía el curso. |
 
 ```json
 {
@@ -1436,11 +1434,11 @@ Si se crea al menos una asignación, queda registrado un evento de auditoría de
 |---|---|---|
 | `courseId` | string (UUID) | Id del curso. |
 | `teamId` | string (UUID) | Id del equipo. |
-| `dueAt` | string \| null | Plazo de las asignaciones creadas, en UTC. `null` si no tienen plazo. |
+| `dueAt` | string \| null | Plazo del equipo para el curso, en UTC. `null` si no tiene plazo. |
 | `createdAssignmentsCount` | number | Asignaciones creadas en esta solicitud. |
-| `skippedAssignmentsCount` | number | Colaboradores del equipo que ya tenían la versión publicada. |
+| `skippedAssignmentsCount` | number | Colaboradores del equipo que ya tenían el curso (por este u otro equipo). |
 
-Si todos los colaboradores ya tienen la versión, responde igualmente `201`, con `createdAssignmentsCount: 0`.
+Si el equipo recibe el curso por primera vez y todos sus colaboradores ya lo tenían por otro equipo, responde `201` con `createdAssignmentsCount: 0`.
 
 **Errores**
 
@@ -1450,12 +1448,15 @@ Si todos los colaboradores ya tienen la versión, responde igualmente `201`, con
 | `400` | `["teamId must be a UUID"]` | `teamId` falta o no es un UUID. |
 | `400` | `["dueAt must be a valid ISO 8601 date string", ...]` | `dueAt` no es una fecha ISO 8601 válida. |
 | `400` | `["dueAt debe indicar su zona horaria"]` | `dueAt` no termina en `Z` ni en un offset. |
-| `400` | `El plazo debe ser una fecha futura` | `dueAt` no es posterior al momento de la solicitud. |
+| `400` | `El plazo debe estar al menos 24 horas en el futuro` | `dueAt` vence antes de 24 horas desde la solicitud. |
 | `400` | `El equipo no tiene colaboradores activos` | Ningún miembro actual del equipo es un colaborador activo. |
+| `400` | `El plazo del equipo vence en menos de 24 horas` | El equipo ya tenía el curso, faltan miembros por asignar y su plazo vence antes de 24 horas. |
 | `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo pero no `admin`. |
 | `404` | `No existe un curso con id <courseId>` | El curso no existe o pertenece a otro workspace. |
 | `404` | `No existe un equipo con id <teamId>` | El equipo no existe o pertenece a otro workspace. |
 | `409` | `El curso no tiene una versión publicada` | El curso no tiene ninguna versión en estado `published`. |
+| `409` | `El curso ya está asignado a todos los colaboradores del equipo` | El equipo ya tenía el curso y no falta nadie por asignar. |
+| `409` | `Otra solicitud asignó el curso al equipo al mismo tiempo` | Dos solicitudes asignaron el mismo curso al mismo equipo a la vez. Basta con reintentar. |
 
 También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 

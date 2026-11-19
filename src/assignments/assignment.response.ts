@@ -25,6 +25,6 @@ export class AssignmentCreationResponse {
   @ApiProperty({ type: 'integer' })
   createdAssignmentsCount!: number;
 
-  @ApiProperty({ type: 'integer', description: 'Miembros que ya tenían la versión publicada' })
+  @ApiProperty({ type: 'integer', description: 'Miembros que ya tenían el curso' })
   skippedAssignmentsCount!: number;
 }
