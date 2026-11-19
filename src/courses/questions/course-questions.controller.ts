@@ -11,18 +11,18 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
-import { AuthenticatedUser } from '../auth/authenticated-user';
-import { CurrentUser } from '../auth/current-user.decorator';
-import { mergeCauses } from '../common/swagger/api-errors.decorator';
-import { ApiWorkspace, ApiWorkspaceErrors } from '../common/swagger/api-workspace.decorator';
-import { CurrentRole } from '../common/tenant/current-role.decorator';
-import { CurrentWorkspace } from '../common/tenant/current-workspace.decorator';
-import { UserRole } from '../generated/prisma/client';
-import { CourseEditorGuard } from './course-editor.guard';
+import { AuthenticatedUser } from '../../auth/authenticated-user';
+import { CurrentUser } from '../../auth/current-user.decorator';
+import { mergeCauses } from '../../common/swagger/api-errors.decorator';
+import { ApiWorkspace, ApiWorkspaceErrors } from '../../common/swagger/api-workspace.decorator';
+import { CurrentRole } from '../../common/tenant/current-role.decorator';
+import { CurrentWorkspace } from '../../common/tenant/current-workspace.decorator';
+import { UserRole } from '../../generated/prisma/client';
+import { CourseEditorGuard } from '../access/course-editor.guard';
 import { QuestionResponse } from './course-question.response';
 import { CourseQuestionsService } from './course-questions.service';
 import { CreateQuestionDto } from './dto/create-question.dto';
-import { CONCURRENT_CHANGE, COURSE_READ_ERRORS, COURSE_WRITE_ERRORS } from './course-api-errors';
+import { CONCURRENT_CHANGE, COURSE_READ_ERRORS, COURSE_WRITE_ERRORS } from '../access/course-api-errors';
 
 @ApiTags('questions')
 @ApiWorkspace()

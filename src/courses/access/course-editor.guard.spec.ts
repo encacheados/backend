@@ -5,9 +5,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { TenantStore, runWithTenantStore } from '../common/tenant/tenant-context';
-import { UserRole } from '../generated/prisma/client';
-import { TENANT_PRISMA } from '../prisma/tenant-prisma';
+import { TenantStore, runWithTenantStore } from '../../common/tenant/tenant-context';
+import { UserRole } from '../../generated/prisma/client';
+import { TENANT_PRISMA } from '../../prisma/tenant-prisma';
 import { CourseEditorGuard, NOT_ASSIGNED_INSTRUCTOR } from './course-editor.guard';
 
 describe('CourseEditorGuard', () => {

@@ -1,7 +1,7 @@
 import { GUARDS_METADATA, HTTP_CODE_METADATA } from '@nestjs/common/constants';
 import { Test } from '@nestjs/testing';
-import { UserRole } from '../generated/prisma/client';
-import { CourseEditorGuard } from './course-editor.guard';
+import { UserRole } from '../../generated/prisma/client';
+import { CourseEditorGuard } from '../access/course-editor.guard';
 import { CourseModulesController } from './course-modules.controller';
 import { CourseModulesService } from './course-modules.service';
 

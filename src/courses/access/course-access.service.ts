@@ -1,6 +1,6 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { AssignmentStatus, Prisma, UserRole, VersionStatus } from '../generated/prisma/client';
-import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
+import { AssignmentStatus, Prisma, UserRole, VersionStatus } from '../../generated/prisma/client';
+import { InjectTenantPrisma, TenantPrismaClient } from '../../prisma/tenant-prisma';
 import { effectiveStatus } from './course-status';
 
 const VERSION_SELECT = {

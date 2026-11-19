@@ -1,4 +1,4 @@
-import { ErrorCauses } from '../common/swagger/api-errors.decorator';
+import { ErrorCauses } from '../../common/swagger/api-errors.decorator';
 
 export const INVALID_ROUTE_ID = 'Un id de la ruta no es un UUID';
 export const NOT_EDITOR = 'No eres el instructor asignado al curso';

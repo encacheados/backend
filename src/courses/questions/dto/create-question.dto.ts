@@ -11,8 +11,8 @@ import {
   ValidationOptions,
   registerDecorator,
 } from 'class-validator';
-import { trim } from '../../common/dto/trim';
-import { MAX_OPTIONS, MIN_OPTIONS } from '../course-readiness';
+import { trim } from '../../../common/dto/trim';
+import { MAX_OPTIONS, MIN_OPTIONS } from '../../access/course-readiness';
 
 function ExactlyOneCorrect(validationOptions?: ValidationOptions): PropertyDecorator {
   return (target: object, propertyName: string | symbol) => {

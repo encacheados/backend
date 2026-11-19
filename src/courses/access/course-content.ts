@@ -1,6 +1,6 @@
 import { ConflictException } from '@nestjs/common';
-import { EntityType, Prisma } from '../generated/prisma/client';
-import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
+import { EntityType, Prisma } from '../../generated/prisma/client';
+import { PrismaErrorCode, isPrismaError } from '../../prisma/prisma-errors';
 
 export interface AuditEntry {
   workspaceId: string;

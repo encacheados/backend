@@ -1,8 +1,8 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { Prisma, UserRole } from '../generated/prisma/client';
-import { TENANT_PRISMA } from '../prisma/tenant-prisma';
-import { CourseAccessService } from './course-access.service';
+import { Prisma, UserRole } from '../../generated/prisma/client';
+import { TENANT_PRISMA } from '../../prisma/tenant-prisma';
+import { CourseAccessService } from '../access/course-access.service';
 import { CourseQuestionsService } from './course-questions.service';
 
 function prismaError(code: string): Prisma.PrismaClientKnownRequestError {

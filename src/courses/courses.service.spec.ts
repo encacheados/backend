@@ -8,8 +8,8 @@ import {
 import { Test } from '@nestjs/testing';
 import { Prisma, UserRole } from '../generated/prisma/client';
 import { TENANT_PRISMA } from '../prisma/tenant-prisma';
-import { CourseAccessService } from './course-access.service';
-import { effectiveStatusFilter } from './course-status';
+import { CourseAccessService } from './access/course-access.service';
+import { effectiveStatusFilter } from './access/course-status';
 import { CoursesService } from './courses.service';
 
 function prismaError(code: string): Prisma.PrismaClientKnownRequestError {

@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { FileResponse } from '../resources/resource.response';
+import { FileResponse } from '../../resources/resource.response';
 
 export class ModuleResponse {
   id!: string;

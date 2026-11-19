@@ -1,11 +1,11 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '../prisma/prisma.module';
 import { ResourcesModule } from '../resources/resources.module';
-import { CourseAccessService } from './course-access.service';
-import { CourseModulesController } from './course-modules.controller';
-import { CourseModulesService } from './course-modules.service';
-import { CourseQuestionsController } from './course-questions.controller';
-import { CourseQuestionsService } from './course-questions.service';
+import { CourseAccessService } from './access/course-access.service';
+import { CourseModulesController } from './modules/course-modules.controller';
+import { CourseModulesService } from './modules/course-modules.service';
+import { CourseQuestionsController } from './questions/course-questions.controller';
+import { CourseQuestionsService } from './questions/course-questions.service';
 import { CoursesController } from './courses.controller';
 import { CoursesService } from './courses.service';
 

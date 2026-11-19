@@ -1,4 +1,4 @@
-import { VersionStatus } from '../generated/prisma/client';
+import { VersionStatus } from '../../generated/prisma/client';
 import { effectiveStatus, effectiveStatusFilter } from './course-status';
 
 describe('effectiveStatus', () => {

@@ -1,4 +1,4 @@
-import { Prisma, VersionStatus } from '../generated/prisma/client';
+import { Prisma, VersionStatus } from '../../generated/prisma/client';
 
 const STATUS_PRIORITY = [VersionStatus.published, VersionStatus.draft, VersionStatus.retired];
 

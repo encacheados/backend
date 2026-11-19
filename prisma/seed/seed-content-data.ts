@@ -1,4 +1,4 @@
-import { MAX_OPTIONS, MIN_OPTIONS } from '../../src/courses/course-readiness';
+import { MAX_OPTIONS, MIN_OPTIONS } from '../../src/courses/access/course-readiness';
 import {
   Problems,
   asArray,

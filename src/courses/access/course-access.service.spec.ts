@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { Prisma, UserRole } from '../generated/prisma/client';
-import { TENANT_PRISMA } from '../prisma/tenant-prisma';
+import { Prisma, UserRole } from '../../generated/prisma/client';
+import { TENANT_PRISMA } from '../../prisma/tenant-prisma';
 import { CourseAccessService } from './course-access.service';
 
 describe('CourseAccessService', () => {

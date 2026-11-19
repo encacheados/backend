@@ -17,7 +17,7 @@ import {
 } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
-import { CourseAccessService, NO_DRAFT_MESSAGE, ReadableCourse } from './course-access.service';
+import { CourseAccessService, NO_DRAFT_MESSAGE, ReadableCourse } from './access/course-access.service';
 import {
   CourseDetail,
   CourseEvaluation,
@@ -27,9 +27,9 @@ import {
   MyCourseList,
   PublishResponse,
 } from './course.response';
-import { recordAudit } from './course-content';
-import { Readiness, checkReadiness } from './course-readiness';
-import { effectiveStatus, effectiveStatusFilter } from './course-status';
+import { recordAudit } from './access/course-content';
+import { Readiness, checkReadiness } from './access/course-readiness';
+import { effectiveStatus, effectiveStatusFilter } from './access/course-status';
 import { CreateCourseDto } from './dto/create-course.dto';
 import { ListCoursesQueryDto } from './dto/list-courses-query.dto';
 import { UpdateCourseDto } from './dto/update-course.dto';

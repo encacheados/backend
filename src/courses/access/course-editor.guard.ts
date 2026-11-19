@@ -7,10 +7,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { isUUID } from 'class-validator';
-import type { AuthenticatedRequest } from '../auth/authenticated-user';
-import { getTenantStore } from '../common/tenant/tenant-context';
-import { UserRole } from '../generated/prisma/client';
-import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
+import type { AuthenticatedRequest } from '../../auth/authenticated-user';
+import { getTenantStore } from '../../common/tenant/tenant-context';
+import { UserRole } from '../../generated/prisma/client';
+import { InjectTenantPrisma, TenantPrismaClient } from '../../prisma/tenant-prisma';
 
 export const NOT_ASSIGNED_INSTRUCTOR = 'Solo el instructor asignado puede editar este curso';
 

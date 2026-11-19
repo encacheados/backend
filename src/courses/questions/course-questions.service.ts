@@ -1,9 +1,9 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { EntityType, Prisma, UserRole } from '../generated/prisma/client';
-import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
-import { CourseAccessService } from './course-access.service';
+import { EntityType, Prisma, UserRole } from '../../generated/prisma/client';
+import { InjectTenantPrisma, TenantPrismaClient } from '../../prisma/tenant-prisma';
+import { CourseAccessService } from '../access/course-access.service';
 import { QuestionResponse } from './course-question.response';
-import { nextPosition, recordAudit, withConcurrentChange } from './course-content';
+import { nextPosition, recordAudit, withConcurrentChange } from '../access/course-content';
 import { CreateQuestionDto } from './dto/create-question.dto';
 
 const QUESTION_SELECT = {

@@ -1,6 +1,6 @@
 import { Transform } from 'class-transformer';
 import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
-import { trim } from '../../common/dto/trim';
+import { trim } from '../../../common/dto/trim';
 
 export const MAX_MODULE_NAME_LENGTH = 200;
 
