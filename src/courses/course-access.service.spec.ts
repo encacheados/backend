@@ -131,13 +131,18 @@ describe('CourseAccessService', () => {
             where: {
               userId: collaboratorId,
               status: { not: 'expired' },
-              courseVersion: { courseId },
+              courseVersion: {
+                courseId,
+                teamCourses: {
+                  some: { team: { members: { some: { userId: collaboratorId, leftAt: null } } } },
+                },
+              },
             },
           }),
         );
       });
 
-      it('responde 403 si no tiene una asignación vigente del curso', async () => {
+      it('responde 403 si no tiene una asignación vigente del curso en un equipo activo', async () => {
         mockCourse([published]);
         tenantPrisma.courseAssignment.findFirst.mockResolvedValue(null);
 
