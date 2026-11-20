@@ -1,5 +1,6 @@
 import { AssignmentStatus } from '../generated/prisma/client';
 import { buildAssignmentKey } from './assignment-keys';
+import { isCompletedOnTime } from './assignment-state';
 import { AssignmentOutcome, TeamCourseWindow } from './assignment.types';
 import { isPastDue, resolveEffectiveDueAt } from './due-dates';
 
@@ -38,15 +39,6 @@ export function buildPersonDueAssignments(
       return toDueAssignment(outcome, resolveEffectiveDueAt(dueDatesByMember.get(key) ?? []));
     })
     .filter(({ dueAt }) => isPastDue(dueAt, now));
-}
-
-function isCompletedOnTime({ status, completedAt, dueAt }: DueAssignment): boolean {
-  return (
-    status === AssignmentStatus.completed &&
-    completedAt !== null &&
-    dueAt !== null &&
-    completedAt <= dueAt
-  );
 }
 
 function collectMemberDueAssignments(

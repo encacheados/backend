@@ -72,3 +72,32 @@ export interface TeamCourseWindow {
   dueAt: Date | null;
   memberIds: string[];
 }
+
+export type AccessState = 'active' | 'overdue_read_only' | 'revoked';
+export type TrackingState = 'completed' | 'overdue_incomplete' | 'active' | 'revoked';
+
+export interface AssignmentFacts {
+  status: AssignmentStatus;
+  completedAt: Date | null;
+  dueAt: Date | null;
+  hasEnablingTeam: boolean;
+  attemptsUsed: number;
+  maxAttempts: number | null;
+}
+
+export type CompletionFacts = Pick<AssignmentFacts, 'status' | 'completedAt' | 'dueAt'>;
+
+export interface AssignmentState {
+  tracking: TrackingState;
+  accessState: AccessState;
+  canViewMaterials: boolean;
+  canTakeEvaluation: boolean;
+  completedOnTime: boolean;
+}
+
+export interface AssignmentCounters {
+  assigned: number;
+  completed: number;
+  overdueIncomplete: number;
+  active: number;
+}

@@ -34,8 +34,8 @@ describe('compliancePercentage', () => {
     ).toBe(100);
   });
 
-  it('no cuenta como cumplida una asignación sin plazo', () => {
-    expect(compliancePercentage([{ ...onTime, dueAt: null }])).toBe(0);
+  it('cuenta como cumplida una asignación completada sin plazo', () => {
+    expect(compliancePercentage([{ ...onTime, dueAt: null }])).toBe(100);
   });
 
   it('redondea el porcentaje al entero más cercano', () => {
