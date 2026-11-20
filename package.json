@@ -59,6 +59,7 @@
     "typescript": "^5.7.0"
   },
   "overrides": {
+    "effect": "3.22.5",
     "multer": "2.5.0"
   },
   "jest": {
