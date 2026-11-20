@@ -1,4 +1,15 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query, StreamableFile } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  StreamableFile,
+} from '@nestjs/common';
 import { ApiOkResponse, ApiProduces, ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -6,7 +17,9 @@ import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { ApiWorkspace, ApiWorkspaceErrors } from '../common/swagger/api-workspace.decorator';
 import { attachmentDisposition } from '../storage/storage.service';
 import { CertificateList } from './certificate.response';
-import { DOWNLOAD_CERTIFICATE_ERRORS } from './certificates-api-errors';
+import { CERTIFICATES_ZIP_NAME, buildZipStream } from './certificate-zip';
+import { DOWNLOAD_CERTIFICATE_ERRORS, DOWNLOAD_CERTIFICATES_ERRORS } from './certificates-api-errors';
+import { DownloadCertificatesDto } from './dto/download-certificates.dto';
 import { CertificatesService } from './certificates.service';
 
 @ApiTags('certificates')
@@ -36,6 +49,25 @@ export class CertificatesController {
     return new StreamableFile(content, {
       type: 'application/pdf',
       disposition: attachmentDisposition(fileName),
+    });
+  }
+
+  @ApiWorkspaceErrors(DOWNLOAD_CERTIFICATES_ERRORS)
+  @ApiProduces('application/zip')
+  @ApiOkResponse({
+    description: 'Un ZIP con un PDF por certificado; los nombres repetidos se numeran',
+    schema: { type: 'string', format: 'binary' },
+  })
+  @Post('download')
+  @HttpCode(HttpStatus.OK)
+  async downloadMany(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() { certificateIds }: DownloadCertificatesDto,
+  ): Promise<StreamableFile> {
+    const files = await this.certificatesService.downloadManyForUser(user.id, certificateIds);
+    return new StreamableFile(buildZipStream(files), {
+      type: 'application/zip',
+      disposition: attachmentDisposition(CERTIFICATES_ZIP_NAME),
     });
   }
 }

@@ -19,3 +19,21 @@ function removeDiacritics(text: string): string {
 function trimHyphens(text: string): string {
   return text.replace(/^-+|-+$/g, '');
 }
+
+export function pickUniqueFileNames(fileNames: string[]): string[] {
+  const used = new Set<string>();
+  return fileNames.map((fileName) => {
+    const unique = findFreeFileName(fileName, used);
+    used.add(unique);
+    return unique;
+  });
+}
+
+function findFreeFileName(fileName: string, used: Set<string>): string {
+  const baseName = fileName.replace(/\.pdf$/, '');
+  let candidate = fileName;
+  for (let copy = 2; used.has(candidate); copy++) {
+    candidate = `${baseName}-${copy}.pdf`;
+  }
+  return candidate;
+}

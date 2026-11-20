@@ -113,4 +113,50 @@ describe('CertificatesService', () => {
       expect(renderCertificatePdf).not.toHaveBeenCalled();
     });
   });
+
+  describe('downloadManyForUser', () => {
+    const ids = ['6f1c2a4e-1b2c-4d5e-8f90-123456789abc', '7a2d3b5f-2c3d-4e6f-9a01-23456789abcd'];
+    const certificates = ids.map((id) => ({
+      id,
+      workspaceId: 'ws-1',
+      holderName: 'Ana Pérez',
+      courseTitle: 'Inducción',
+      issuedAt: row.issuedAt,
+    }));
+
+    beforeEach(() => {
+      tenantPrisma.certificate.findMany.mockResolvedValue(certificates);
+      tenantPrisma.workspace.findUniqueOrThrow.mockResolvedValue({ name: 'Operaciones' });
+      jest
+        .mocked(renderCertificatePdf)
+        .mockImplementation(({ certificateId }) => Promise.resolve(Buffer.from(certificateId)));
+    });
+
+    it('busca solo certificados propios entre los pedidos', async () => {
+      await service.downloadManyForUser(userId, ids);
+
+      expect(tenantPrisma.certificate.findMany).toHaveBeenCalledWith({
+        where: { id: { in: ids }, userId },
+        select: { id: true, workspaceId: true, holderName: true, courseTitle: true, issuedAt: true },
+        orderBy: [{ issuedAt: 'desc' }, { id: 'asc' }],
+      });
+    });
+
+    it('genera un PDF por certificado y numera los nombres repetidos', async () => {
+      await expect(service.downloadManyForUser(userId, ids)).resolves.toEqual([
+        { fileName: 'induccion.pdf', content: Buffer.from(ids[0]) },
+        { fileName: 'induccion-2.pdf', content: Buffer.from(ids[1]) },
+      ]);
+      expect(tenantPrisma.workspace.findUniqueOrThrow).toHaveBeenCalledTimes(1);
+    });
+
+    it('responde 404 si falta alguno, sin generar ningún PDF', async () => {
+      tenantPrisma.certificate.findMany.mockResolvedValue([certificates[0]]);
+
+      await expect(service.downloadManyForUser(userId, ids)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(renderCertificatePdf).not.toHaveBeenCalled();
+    });
+  });
 });

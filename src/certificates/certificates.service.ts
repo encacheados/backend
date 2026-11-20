@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { Prisma } from '../generated/prisma/client';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
-import { toSafeFileName } from './certificate-file-name';
+import { pickUniqueFileNames, toSafeFileName } from './certificate-file-name';
 import { renderCertificatePdf } from './certificate-pdf.renderer';
 import { CertificateList, CertificateSummary } from './certificate.response';
 import { CERTIFICATE_NOT_FOUND } from './certificates-api-errors';
@@ -54,11 +54,8 @@ export class CertificatesService {
 
   async downloadForUser(userId: string, certificateId: string): Promise<CertificateFile> {
     const certificate = await this.findOwnCertificate(userId, certificateId);
-    const pdfData = await this.buildPdfData(certificate);
-    return {
-      fileName: toSafeFileName(certificate.courseTitle),
-      content: await renderCertificatePdf(pdfData),
-    };
+    const workspaceName = await this.findWorkspaceName(certificate.workspaceId);
+    return this.renderFile(certificate, workspaceName);
   }
 
   private async findOwnCertificate(userId: string, certificateId: string): Promise<CertificatePdfRow> {
@@ -72,9 +69,33 @@ export class CertificatesService {
     return certificate;
   }
 
-  private async buildPdfData({ id, workspaceId, ...texts }: CertificatePdfRow): Promise<CertificatePdfData> {
-    const workspaceName = await this.findWorkspaceName(workspaceId);
-    return { ...texts, certificateId: id, workspaceName };
+  async downloadManyForUser(userId: string, certificateIds: string[]): Promise<CertificateFile[]> {
+    const certificates = await this.findOwnCertificates(userId, certificateIds);
+    this.ensureAllFound(certificates, certificateIds);
+    const workspaceName = await this.findWorkspaceName(certificates[0].workspaceId);
+    const files = await Promise.all(
+      certificates.map((certificate) => this.renderFile(certificate, workspaceName)),
+    );
+    return this.numberRepeatedFileNames(files);
+  }
+
+  private findOwnCertificates(userId: string, certificateIds: string[]): Promise<CertificatePdfRow[]> {
+    return this.tenantPrisma.certificate.findMany({
+      where: { id: { in: certificateIds }, userId },
+      select: CERTIFICATE_PDF_SELECT,
+      orderBy: [{ issuedAt: 'desc' }, { id: 'asc' }],
+    });
+  }
+
+  private ensureAllFound(certificates: CertificatePdfRow[], certificateIds: string[]): void {
+    if (certificates.length < certificateIds.length) {
+      throw new NotFoundException(CERTIFICATE_NOT_FOUND);
+    }
+  }
+
+  private numberRepeatedFileNames(files: CertificateFile[]): CertificateFile[] {
+    const fileNames = pickUniqueFileNames(files.map(({ fileName }) => fileName));
+    return files.map((file, index) => ({ ...file, fileName: fileNames[index] }));
   }
 
   private async findWorkspaceName(workspaceId: string): Promise<string> {
@@ -83,5 +104,23 @@ export class CertificatesService {
       select: { name: true },
     });
     return workspace.name;
+  }
+
+  private async renderFile(certificate: CertificatePdfRow, workspaceName: string): Promise<CertificateFile> {
+    const pdfData = this.buildPdfData(certificate, workspaceName);
+    return {
+      fileName: toSafeFileName(certificate.courseTitle),
+      content: await renderCertificatePdf(pdfData),
+    };
+  }
+
+  private buildPdfData(certificate: CertificatePdfRow, workspaceName: string): CertificatePdfData {
+    return {
+      certificateId: certificate.id,
+      holderName: certificate.holderName,
+      courseTitle: certificate.courseTitle,
+      workspaceName,
+      issuedAt: certificate.issuedAt,
+    };
   }
 }
