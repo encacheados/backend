@@ -213,14 +213,13 @@ describe('Edición de cursos (e2e)', () => {
         });
         const link = {
           workspaceId: data.workspaceA,
-          teamId: data.teamA,
           assignedBy: data.adminA,
           courseVersionId: published.id,
         };
         await prisma.courseAssignment.create({ data: { ...link, userId: data.collaboratorA } });
         await call('get', `/courses/${courseId}/questions`, 'collaboratorA').expect(403);
 
-        await prisma.teamCourse.create({ data: link });
+        await prisma.teamCourse.create({ data: { ...link, teamId: data.teamA } });
         await prisma.teamUser.create({
           data: { teamId: data.teamA, userId: data.collaboratorA, workspaceId: data.workspaceA },
         });

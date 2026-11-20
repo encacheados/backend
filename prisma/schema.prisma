@@ -140,9 +140,8 @@ model Team {
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict, map: "fk_teams_workspace")
 
-  members     TeamUser[]
-  assignments CourseAssignment[]
-  courses     TeamCourse[]
+  members TeamUser[]
+  courses TeamCourse[]
 
   @@unique([workspaceId, name])
   // Destino de la FK compuesta desde team_users
@@ -337,19 +336,14 @@ model CourseAssignment {
   id              BigInt           @id @default(autoincrement())
   
   workspaceId     String           @map("workspace_id") @db.Uuid
-  teamId          String           @map("team_id") @db.Uuid
   userId          String           @map("user_id") @db.Uuid
   courseVersionId String           @map("course_version_id") @db.Uuid
   assignedBy      String           @map("assigned_by") @db.Uuid
   assignedAt      DateTime         @default(now()) @map("assigned_at") @db.Timestamptz
-  
-  dueAt           DateTime?        @map("due_at") @db.Timestamptz
   status          AssignmentStatus @default(pending)
   startedAt       DateTime?        @map("started_at") @db.Timestamptz
   completedAt     DateTime?        @map("completed_at") @db.Timestamptz
 
-  // El equipo debe pertenecer a ese workspace
-  team          Team          @relation(fields: [teamId, workspaceId], references: [id, workspaceId], onDelete: Restrict, map: "fk_assignments_team")
   // El usuario asignado debe ser miembro de ese workspace
   user          UserWorkspace @relation("AssignmentAssignee", fields: [userId, workspaceId], references: [userId, workspaceId], onDelete: Restrict, map: "fk_assignments_user")
   // Quien asigna también debe ser miembro de ese workspace
@@ -363,7 +357,6 @@ model CourseAssignment {
   // Como máximo una asignación por usuario y versión, en cualquier estado
   @@unique([userId, courseVersionId])
   @@index([userId, workspaceId])
-  @@index([teamId, workspaceId])
   @@index([assignedBy, workspaceId])
   @@index([courseVersionId])
   @@map("course_assignments")

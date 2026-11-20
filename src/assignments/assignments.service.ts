@@ -77,7 +77,7 @@ export class AssignmentsService {
     };
 
     const dueAt = await this.prepareTeamCourse(tx, plan);
-    const created = await this.createAssignments(tx, plan, dueAt);
+    const created = await this.createAssignments(tx, plan);
     await this.auditIfChanged(tx, plan, created);
     return this.buildCreationResponse(plan, dueAt, created);
   }
@@ -214,22 +214,20 @@ export class AssignmentsService {
   private async createAssignments(
     tx: Prisma.TransactionClient,
     { target, roster }: AssignmentPlan,
-    dueAt: Date | null,
   ): Promise<number> {
-    const { workspaceId, authorId, teamId, courseVersionId } = target;
+    const { workspaceId, authorId, courseVersionId } = target;
     const { count } = await tx.courseAssignment.createMany({
       data: roster.newIds.map((userId) => ({
         workspaceId,
-        teamId,
         userId,
         courseVersionId,
         assignedBy: authorId,
-        dueAt,
       })),
       skipDuplicates: true,
     });
     return count;
   }
+
 
   private async auditIfChanged(
     tx: Prisma.TransactionClient,

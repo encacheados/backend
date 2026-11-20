@@ -150,7 +150,6 @@ describe('Multi-tenant (e2e)', () => {
       prisma.courseAssignment.create({
         data: {
           workspaceId: data.workspaceA,
-          teamId: data.teamA,
           userId,
           courseVersionId,
           assignedBy: data.adminA,
@@ -961,11 +960,9 @@ describe('Multi-tenant (e2e)', () => {
       const [assignment] = await findAssignments(memberIds[0], course.id);
       expect(assignment).toMatchObject({
         workspaceId: data.workspaceA,
-        teamId: team.id,
         courseVersionId: course.versions[0].id,
         assignedBy: data.adminA,
         status: 'pending',
-        dueAt: null,
       });
     });
 
@@ -981,8 +978,9 @@ describe('Multi-tenant (e2e)', () => {
       }).expect(201);
 
       expect(body.dueAt).toBe('2099-12-01T12:00:00.000Z');
-      const [assignment] = await findAssignments(memberId, course.id);
-      expect(assignment.dueAt).toEqual(new Date('2099-12-01T12:00:00.000Z'));
+      await expect(
+        prisma.teamCourse.findFirstOrThrow({ where: { teamId: team.id }, select: { dueAt: true } }),
+      ).resolves.toEqual({ dueAt: new Date('2099-12-01T12:00:00.000Z') });
     });
 
     it('registra el evento de auditoría con la cantidad creada', async () => {
@@ -1433,27 +1431,20 @@ describe('Multi-tenant (e2e)', () => {
     const joinTeam = (teamId: string, userId: string) =>
       prisma.teamUser.create({ data: { teamId, userId, workspaceId: data.workspaceA } });
 
-    const assign = (
-      courseVersionId: string,
-      teamId: string,
-      userId: string,
-      status: 'pending' | 'in_progress' | 'completed' = 'pending',
-    ) =>
+    const assign = (courseVersionId: string, userId: string) =>
       prisma.courseAssignment.create({
         data: {
           workspaceId: data.workspaceA,
-          teamId,
           userId,
           courseVersionId,
           assignedBy: data.adminA,
-          status,
         },
       });
 
     const addMemberWithCourse = async (teamId: string, courseVersionId: string) => {
       const userId = await createCollaborator();
       await joinTeam(teamId, userId);
-      await assign(courseVersionId, teamId, userId);
+      await assign(courseVersionId, userId);
       return userId;
     };
 

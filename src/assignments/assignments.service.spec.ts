@@ -110,11 +110,9 @@ describe('AssignmentsService', () => {
         expect(tx.courseAssignment.createMany).toHaveBeenCalledWith({
           data: [userId, otherUserId].map((id) => ({
             workspaceId,
-            teamId,
             userId: id,
             courseVersionId,
             assignedBy: adminId,
-            dueAt: null,
           })),
           skipDuplicates: true,
         });
@@ -147,7 +145,7 @@ describe('AssignmentsService', () => {
         });
         expect(tx.teamCourse.create).not.toHaveBeenCalled();
         expect(tx.courseAssignment.createMany.mock.calls[0][0].data).toEqual([
-          expect.objectContaining({ userId: otherUserId, dueAt: teamDue }),
+          expect.objectContaining({ userId: otherUserId }),
         ]);
       });
 

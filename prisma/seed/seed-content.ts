@@ -419,12 +419,10 @@ async function seedAssignment(
     const { id: assignmentId } = await tx.courseAssignment.create({
       data: {
         workspaceId,
-        teamId,
         userId,
         courseVersionId: version.id,
         assignedBy: scope.authorId,
         assignedAt,
-        dueAt,
         status: AssignmentStatus[progress.status],
         startedAt: timeline.startedAt,
         completedAt: timeline.completedAt,
