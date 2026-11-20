@@ -9,7 +9,7 @@ describe('CourseAccessService', () => {
   const tenantPrisma = {
     course: { findUnique: jest.fn() },
     courseVersion: { findFirst: jest.fn() },
-    courseAssignment: { findFirst: jest.fn() },
+    courseAssignment: { findMany: jest.fn() },
   };
 
   const workspaceId = '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
@@ -26,6 +26,27 @@ describe('CourseAccessService', () => {
   });
   const draft = version('v-2', 'draft');
   const published = version('v-1', 'published');
+
+  const team = { id: 'team-north', name: 'Cuadrilla Norte' };
+  const assignmentRow = (
+    courseVersionId: string,
+    teamDueDates: (Date | null)[],
+    status = 'in_progress',
+  ) => ({
+    id: BigInt(1),
+    status,
+    startedAt: null,
+    completedAt: null,
+    _count: { attempts: 0, moduleProgress: 0 },
+    courseVersion: {
+      id: courseVersionId,
+      maxAttempts: 3,
+      _count: { modules: 2 },
+      course: { id: courseId, title: 'Inducción de seguridad' },
+      teamCourses: teamDueDates.map((dueAt) => ({ dueAt, team })),
+    },
+  });
+  const pastDue = new Date('2020-01-01T00:00:00Z');
 
   const mockCourse = (versions: object[]) =>
     tenantPrisma.course.findUnique.mockResolvedValue({
@@ -96,7 +117,7 @@ describe('CourseAccessService', () => {
           version: draft,
           isEditor: true,
         });
-        expect(tenantPrisma.courseAssignment.findFirst).not.toHaveBeenCalled();
+        expect(tenantPrisma.courseAssignment.findMany).not.toHaveBeenCalled();
       });
 
       it('lee la versión publicada si no hay borrador', async () => {
@@ -120,30 +141,63 @@ describe('CourseAccessService', () => {
     describe('colaborador', () => {
       it('lee la versión de su asignación y no es editor', async () => {
         mockCourse([published, draft]);
-        tenantPrisma.courseAssignment.findFirst.mockResolvedValue({ courseVersionId: 'v-1' });
+        tenantPrisma.courseAssignment.findMany.mockResolvedValue([assignmentRow('v-1', [null])]);
 
         const result = await service.resolveReadable(courseId, collaboratorId, UserRole.collaborator);
 
         expect(result.version).toBe(published);
         expect(result.isEditor).toBe(false);
-        expect(tenantPrisma.courseAssignment.findFirst).toHaveBeenCalledWith(
-          expect.objectContaining({
-            where: {
-              userId: collaboratorId,
-              courseVersion: {
-                courseId,
-                teamCourses: {
-                  some: { team: { members: { some: { userId: collaboratorId, leftAt: null } } } },
-                },
-              },
-            },
-          }),
-        );
       });
 
-      it('responde 403 si no tiene una asignación vigente del curso en un equipo activo', async () => {
+      it('busca sus asignaciones del curso sin filtrar por equipo', async () => {
         mockCourse([published]);
-        tenantPrisma.courseAssignment.findFirst.mockResolvedValue(null);
+        tenantPrisma.courseAssignment.findMany.mockResolvedValue([assignmentRow('v-1', [null])]);
+
+        await service.resolveReadable(courseId, collaboratorId, UserRole.collaborator);
+
+        const { where, select } = tenantPrisma.courseAssignment.findMany.mock.calls[0][0];
+        expect(where).toEqual({ userId: collaboratorId, courseVersion: { courseId } });
+        expect(select.courseVersion.select.teamCourses.where).toEqual({
+          team: { members: { some: { userId: collaboratorId, leftAt: null } } },
+        });
+      });
+
+      it('deja leer una asignación vencida sin completar', async () => {
+        mockCourse([published]);
+        tenantPrisma.courseAssignment.findMany.mockResolvedValue([assignmentRow('v-1', [pastDue])]);
+
+        const result = await service.resolveReadable(courseId, collaboratorId, UserRole.collaborator);
+
+        expect(result.version).toBe(published);
+      });
+
+      it('responde 403 de acceso revocado si ya no está en un equipo con el curso', async () => {
+        mockCourse([published]);
+        tenantPrisma.courseAssignment.findMany.mockResolvedValue([
+          assignmentRow('v-1', [], 'completed'),
+        ]);
+
+        await expect(
+          service.resolveReadable(courseId, collaboratorId, UserRole.collaborator),
+        ).rejects.toThrow(new ForbiddenException('Ya no tienes acceso a este curso'));
+      });
+
+      it('elige la versión que todavía puede ver si tiene asignaciones en dos versiones', async () => {
+        const newer = version('v-3', 'published');
+        mockCourse([version('v-1', 'retired'), newer]);
+        tenantPrisma.courseAssignment.findMany.mockResolvedValue([
+          assignmentRow('v-1', []),
+          assignmentRow('v-3', [pastDue]),
+        ]);
+
+        const result = await service.resolveReadable(courseId, collaboratorId, UserRole.collaborator);
+
+        expect(result.version).toBe(newer);
+      });
+
+      it('responde 403 si nunca tuvo el curso asignado', async () => {
+        mockCourse([published]);
+        tenantPrisma.courseAssignment.findMany.mockResolvedValue([]);
 
         await expect(
           service.resolveReadable(courseId, collaboratorId, UserRole.collaborator),
@@ -160,7 +214,7 @@ describe('CourseAccessService', () => {
       await expect(service.resolveReadable(courseId, userId, role)).rejects.toThrow(
         new ForbiddenException('No tienes acceso a este curso'),
       );
-      expect(tenantPrisma.courseAssignment.findFirst).not.toHaveBeenCalled();
+      expect(tenantPrisma.courseAssignment.findMany).not.toHaveBeenCalled();
     });
 
     it('un curso sin instructor no es legible para un instructor', async () => {
