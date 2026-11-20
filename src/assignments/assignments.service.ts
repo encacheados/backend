@@ -7,12 +7,11 @@ import {
 import {
   EntityType,
   Prisma,
-  UserRole,
-  UserStatus,
   VersionStatus,
 } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
+import { buildActiveCollaboratorWhere } from '../teams/team-members';
 import { CreateAssignmentDto } from './dto/create-assignment.dto';
 import { AssignmentCreationResponse, AssignmentsResponse } from './assignment.response';
 import {
@@ -163,11 +162,7 @@ export class AssignmentsService {
     teamId: string,
   ): Promise<string[]> {
     const members = await tx.teamUser.findMany({
-      where: {
-        teamId,
-        leftAt: null,
-        membership: { status: UserStatus.active, role: UserRole.collaborator },
-      },
+      where: { teamId, ...buildActiveCollaboratorWhere() },
       select: { userId: true },
     });
     if (members.length === 0) {

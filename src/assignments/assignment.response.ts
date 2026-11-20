@@ -28,3 +28,23 @@ export class AssignmentCreationResponse {
   @ApiProperty({ type: 'integer', description: 'Miembros que ya tenían el curso' })
   skippedAssignmentsCount!: number;
 }
+
+export class AssignableTeam {
+  teamId!: string;
+  name!: string;
+
+  @ApiProperty({ type: 'integer', description: 'Colaboradores activos del equipo sin el curso' })
+  pendingMembersCount!: number;
+
+  @ApiProperty({ description: 'El equipo ya tiene el curso asignado' })
+  hasCourse!: boolean;
+
+  @ApiProperty({
+    type: Date,
+    nullable: true,
+    description: 'Plazo que ya tiene el equipo; null si no tiene el curso o no tiene plazo',
+  })
+  dueAt!: Date | null;
+}
+
+export type AssignableTeamsByCourse = Record<string, AssignableTeam[]>;

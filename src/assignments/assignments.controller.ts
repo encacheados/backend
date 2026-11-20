@@ -1,12 +1,17 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Post, UseGuards } from '@nestjs/common';
+import { ApiExtraModels, ApiOkResponse, ApiTags, getSchemaPath } from '@nestjs/swagger';
 import { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { ADMIN_REQUIRED } from '../common/swagger/api-errors.decorator';
 import { ApiWorkspace, ApiWorkspaceErrors } from '../common/swagger/api-workspace.decorator';
 import { CurrentWorkspace } from '../common/tenant/current-workspace.decorator';
 import { WorkspaceAdminGuard } from '../workspaces/workspace-admin.guard';
-import { AssignmentCreationResponse } from './assignment.response';
+import { AssignableTeamsService } from './assignable-teams.service';
+import {
+  AssignableTeam,
+  AssignableTeamsByCourse,
+  AssignmentCreationResponse,
+} from './assignment.response';
 import { AssignmentsService } from './assignments.service';
 import { CreateAssignmentDto } from './dto/create-assignment.dto';
 
@@ -14,7 +19,26 @@ import { CreateAssignmentDto } from './dto/create-assignment.dto';
 @ApiWorkspace()
 @Controller('assignments')
 export class AssignmentsController {
-  constructor(private readonly assignmentsService: AssignmentsService) {}
+  constructor(
+    private readonly assignmentsService: AssignmentsService,
+    private readonly assignableTeamsService: AssignableTeamsService,
+  ) {}
+
+  @ApiWorkspaceErrors({ 403: [ADMIN_REQUIRED] })
+  @ApiExtraModels(AssignableTeam)
+  @ApiOkResponse({
+    description:
+      'Por cada curso publicado (id como clave), los equipos a los que se le puede asignar',
+    schema: {
+      type: 'object',
+      additionalProperties: { type: 'array', items: { $ref: getSchemaPath(AssignableTeam) } },
+    },
+  })
+  @Get('assignable-teams')
+  @UseGuards(WorkspaceAdminGuard)
+  listAssignableTeams(): Promise<AssignableTeamsByCourse> {
+    return this.assignableTeamsService.listByCourse();
+  }
 
   @ApiWorkspaceErrors({
     400: [

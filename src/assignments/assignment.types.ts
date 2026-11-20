@@ -26,3 +26,32 @@ export interface AssignmentPlan {
   roster: TeamRoster;
   teamCourse: TeamCourseDue | null;
 }
+
+export interface PublishedCourse {
+  courseId: string;
+  versionId: string;
+}
+
+export interface TeamWithCollaborators {
+  id: string;
+  name: string;
+  memberIds: string[];
+}
+
+export interface TeamCourseDeadline {
+  teamId: string;
+  courseVersionId: string;
+  dueAt: Date | null;
+}
+
+export interface AssignableTeamsSource {
+  courses: PublishedCourse[];
+  teams: TeamWithCollaborators[];
+  teamCourses: TeamCourseDeadline[];
+  assignedKeys: Set<string>;
+  now: Date;
+}
+
+export interface AssignableTeamsContext extends AssignableTeamsSource {
+  deadlines: Map<string, Date | null>;
+}
