@@ -12,7 +12,7 @@
     "test:cov": "jest --coverage",
     "test:cov:all": "jest --config ./test/jest-all.json --coverage",
     "test:integration": "jest --config ./test/jest-integration.json",
-    "test:e2e": "jest --config ./test/jest-e2e.json",
+    "test:e2e": "jest --config ./test/jest-e2e.json --runInBand",
     "db:up": "docker compose up -d db",
     "db:down": "docker compose down",
     "db:generate": "prisma generate",
