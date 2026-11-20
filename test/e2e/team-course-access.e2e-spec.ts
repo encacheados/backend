@@ -245,4 +245,130 @@ describe('Acceso a cursos por equipos (e2e)', () => {
       .send({ teamId: data.teamB, membersIds: [ana.id] })
       .expect(404);
   });
+
+  describe('estado de acceso de la asignación', () => {
+    const pastAssignedAt = new Date('2020-01-01T12:00:00.000Z');
+    const pastDueAt = new Date('2020-01-15T12:00:00.000Z');
+
+    const expireTeamCourse = (teamId: string, courseId: string) =>
+      prisma.teamCourse.updateMany({
+        where: { teamId, courseVersion: { courseId } },
+        data: { assignedAt: pastAssignedAt, dueAt: pastDueAt },
+      });
+
+    const completeAssignment = (userId: string, courseId: string, completedAt: Date) =>
+      prisma.courseAssignment.updateMany({
+        where: { userId, courseVersion: { courseId } },
+        data: { status: 'completed', startedAt: pastDueAt, completedAt },
+      });
+
+    const completeFirstOfTwoModules = async (userId: string, courseId: string) => {
+      const assignment = await prisma.courseAssignment.findFirstOrThrow({
+        where: { userId, courseVersion: { courseId } },
+        select: { id: true, courseVersionId: true },
+      });
+      const [first] = await prisma.module.createManyAndReturn({
+        data: [1, 2].map((position) => ({
+          courseVersionId: assignment.courseVersionId,
+          title: `Módulo ${position}`,
+          position,
+        })),
+        select: { id: true },
+      });
+      const completedAt = new Date();
+      await prisma.moduleProgress.create({
+        data: { assignmentId: assignment.id, moduleId: first.id, startedAt: completedAt, completedAt },
+      });
+    };
+
+    it('una asignación vencida se puede leer y queda en solo lectura', async () => {
+      const ana = await createCollaborator();
+      const team = await createTeam([ana.id]);
+      const courseId = await createPublishedCourse();
+      await assignCourse(courseId, team, laterDueAt).expect(201);
+      await expireTeamCourse(team, courseId);
+
+      await expect(readCourseRoutes(courseId, ana.token)).resolves.toEqual([200, 200, 200, 200]);
+      await expect(listMyAssignments(ana.token)).resolves.toEqual([
+        expect.objectContaining({
+          courseId,
+          dueAt: pastDueAt.toISOString(),
+          accessState: 'overdue_read_only',
+          canViewMaterials: true,
+          canTakeEvaluation: false,
+        }),
+      ]);
+    });
+
+    it('una asignación revocada responde 403 por URL directa y conserva su avance', async () => {
+      const ana = await createCollaborator();
+      const team = await createTeam([ana.id]);
+      const courseId = await createPublishedCourse();
+      await assignCourse(courseId, team).expect(201);
+      await completeFirstOfTwoModules(ana.id, courseId);
+
+      await leaveTeam(team, ana.id);
+
+      await expect(readCourseRoutes(courseId, ana.token)).resolves.toEqual([403, 403, 403, 403]);
+      const { body } = await call('get', `/courses/${courseId}/modules`, ana.token).expect(403);
+      expect(body.message).toBe('Ya no tienes acceso a este curso');
+      await expect(listMyAssignments(ana.token)).resolves.toEqual([
+        expect.objectContaining({
+          courseId,
+          dueAt: null,
+          progressPercentage: 50,
+          accessState: 'revoked',
+          canViewMaterials: false,
+          canTakeEvaluation: false,
+        }),
+      ]);
+    });
+
+    it('responde 403 sin acceso a quien nunca tuvo el curso', async () => {
+      const ana = await createCollaborator();
+      const courseId = await createPublishedCourse();
+
+      const { body } = await call('get', `/courses/${courseId}`, ana.token).expect(403);
+
+      expect(body.message).toBe('No tienes acceso a este curso');
+    });
+
+    it('un curso que llega por dos equipos es una sola fila y salir de uno no lo revoca', async () => {
+      const ana = await createCollaborator();
+      const teamA = await createTeam([ana.id]);
+      const teamB = await createTeam([ana.id]);
+      const courseId = await createPublishedCourse();
+      await assignCourse(courseId, teamA).expect(201);
+      await assignCourse(courseId, teamB).expect(201);
+
+      await leaveTeam(teamA, ana.id);
+
+      await expect(listMyAssignments(ana.token)).resolves.toEqual([
+        expect.objectContaining({ courseId, accessState: 'active', canViewMaterials: true }),
+      ]);
+      await expect(readCourseRoutes(courseId, ana.token)).resolves.toEqual([200, 200, 200, 200]);
+    });
+
+    it('un curso completado tarde sigue activo y no queda a tiempo', async () => {
+      const ana = await createCollaborator();
+      const team = await createTeam([ana.id]);
+      const courseId = await createPublishedCourse();
+      await assignCourse(courseId, team, laterDueAt).expect(201);
+      await expireTeamCourse(team, courseId);
+      const completedAt = new Date();
+      await completeAssignment(ana.id, courseId, completedAt);
+
+      await expect(listMyAssignments(ana.token)).resolves.toEqual([
+        expect.objectContaining({
+          courseId,
+          status: 'completed',
+          completedAt: completedAt.toISOString(),
+          completedOnTime: false,
+          accessState: 'active',
+          canViewMaterials: true,
+          canTakeEvaluation: false,
+        }),
+      ]);
+    });
+  });
 });
