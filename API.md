@@ -161,6 +161,7 @@ El backend publica el contrato en formato OpenAPI y una página de Swagger UI pa
 | `GET` | [`/api/teams`](#get-apiteams) | Token + workspace + admin |
 | `POST` | [`/api/teams`](#post-apiteams) | Token + workspace + admin |
 | `PATCH` | [`/api/teams/assign-members`](#patch-apiteamsassign-members) | Token + workspace + admin |
+| `PATCH` | [`/api/teams/remove-members`](#patch-apiteamsremove-members) | Token + workspace + admin |
 | `POST` | [`/api/assignments`](#post-apiassignments) | Token + workspace + admin |
 | `GET` | [`/api/dashboard/summary`](#get-apidashboardsummary) | Token + workspace + admin |
 | `GET` | [`/api/dashboard/team-compliance`](#get-apidashboardteam-compliance) | Token + workspace + admin |
@@ -393,15 +394,15 @@ Una persona tiene como máximo una asignación por curso.
 
 ### `GET /api/me/courses`
 
-Lista los cursos del usuario autenticado en el workspace del header, según su rol en ese workspace. **Requiere token, `X-Workspace-Id` y ser `collaborator` o `instructor` activo del workspace.**
+Lista los cursos del usuario autenticado en el workspace del header, según su rol en ese workspace. **Requiere token, `X-Workspace-Id` y ser `collaborator` o `instructor` activo del workspace.** La forma de la respuesta depende del rol.
 
 | Rol | Cursos que devuelve |
 |---|---|
 | `instructor` | Los cursos donde es el instructor, en cualquier estado. |
-| `collaborator` | Los cursos donde tiene al menos una asignación que no está en estado `expired`. |
+| `collaborator` | Los cursos de sus equipos activos donde tiene su asignación, agrupados por estado. |
 | `admin` | Ninguno: responde `403`. |
 
-**Respuesta `200 OK`**
+**Respuesta `200 OK` para un instructor**
 
 ```json
 {
@@ -419,11 +420,49 @@ Lista los cursos del usuario autenticado en el workspace del header, según su r
 |---|---|---|
 | `courses[].id` | string (UUID) | Id del curso. |
 | `courses[].title` | string | Título del curso. |
-| `courses[].status` | string | Estado del curso, no de la asignación: `published` si alguna versión está publicada; si no, `draft` si alguna está en borrador; si no, `retired`. |
+| `courses[].status` | string | Estado del curso: `published` si alguna versión está publicada; si no, `draft` si alguna está en borrador; si no, `retired`. |
 
-La lista viene ordenada por título, sin paginación, y cada curso aparece una sola vez aunque tenga varias asignaciones. Si no hay cursos, devuelve `{ "courses": [] }`.
+La lista viene ordenada por título, sin paginación. Si no hay cursos, devuelve `{ "courses": [] }`.
 
-Una asignación con el plazo vencido sigue contando mientras su estado no sea `expired`. Para ver el avance o el plazo de cada asignación, usa [`GET /api/me/assignments`](#get-apimeassignments).
+**Respuesta `200 OK` para un colaborador**
+
+Un curso aparece mientras la persona sea miembro activo de algún equipo que lo tiene asignado y tenga su asignación del curso. Si sale de todos esos equipos, el curso deja de aparecer, aunque su asignación y su avance se conservan.
+
+```json
+{
+  "completed": [],
+  "inProgress": [
+    {
+      "id": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+      "title": "Inducción de seguridad",
+      "status": "in_progress",
+      "dueAt": "2026-12-01T16:36:15.771Z",
+      "progressPercentage": 50,
+      "blockedReason": null,
+      "teams": [{ "id": "2b3c4d5e-6f70-4a1b-8c2d-3e4f5a6b7c8d", "name": "Cuadrilla Norte" }]
+    }
+  ],
+  "blocked": []
+}
+```
+
+| Grupo | Cursos |
+|---|---|
+| `completed` | Asignación `completed`. |
+| `inProgress` | Asignación `pending` o `in_progress`, con plazo vigente e intentos disponibles. |
+| `blocked` | No completados con el plazo vencido o con los intentos agotados. Se pueden abrir en modo lectura, pero no avanzar. |
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `id` | string (UUID) | Id del curso. |
+| `title` | string | Título del curso. |
+| `status` | string | Estado de la asignación: `pending`, `in_progress` o `completed`. |
+| `dueAt` | string \| null | Plazo efectivo, en UTC: el más lejano entre los equipos activos que le dan el curso. `null` si alguno de esos equipos no tiene plazo. |
+| `progressPercentage` | number | Porcentaje de módulos completados, de 0 a 100. |
+| `blockedReason` | string \| null | En `blocked`: `past_due` (plazo vencido) o `attempts_exhausted` (usó todos los intentos sin aprobar). `null` en los otros grupos. |
+| `teams` | array | Equipos activos que le dan acceso al curso (`id`, `name`), ordenados por nombre. |
+
+Cada grupo viene ordenado por plazo (los sin plazo al final) y luego por título. Si no hay cursos, los tres grupos vienen vacíos.
 
 **Errores**
 
@@ -1380,6 +1419,41 @@ Agrega miembros a un equipo existente. Es idempotente: se puede enviar la lista 
 | `400` | `["teamId must be a UUID"]` | `teamId` falta o no es un UUID. |
 | `404` | `No existe un equipo con id <teamId>` | El equipo no existe o pertenece a otro workspace. |
 | `409` | `Otro cambio simultáneo agregó a uno de los miembros al equipo` | Otra solicitud agregó a la misma persona al mismo tiempo. Reintentar la solicitud la deja en el estado esperado. |
+
+### `PATCH /api/teams/remove-members`
+
+Retira miembros de un equipo. La membresía no se borra: queda registrada la fecha de salida, como historial. Es idempotente: quien no es miembro activo del equipo se ignora.
+
+**Efecto en los cursos:** las asignaciones de la persona no cambian (conserva su estado, avance e intentos), pero deja de acceder a los cursos que solo tenía por este equipo. Si otro equipo activo suyo tiene el mismo curso, mantiene el acceso por ese equipo. Si vuelve a entrar con [`PATCH /api/teams/assign-members`](#patch-apiteamsassign-members), recupera el acceso con el mismo seguimiento.
+
+| Situación de cada usuario | Resultado |
+|---|---|
+| Es miembro activo del equipo | Se registra su salida. Se audita como «retirado». |
+| Ya salió o nunca estuvo en el equipo | No se modifica ni se registra nada. |
+
+**Body**
+
+| Campo | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `teamId` | string (UUID) | Sí | Equipo del workspace del header. |
+| `membersIds` | string[] (UUID) | Sí | Ids de usuario a retirar. Al menos uno. |
+
+```json
+{
+  "teamId": "2b3c4d5e-6f70-4a1b-8c2d-3e4f5a6b7c8d",
+  "membersIds": ["3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70"]
+}
+```
+
+**Respuesta `200 OK`** sin cuerpo.
+
+**Errores**, además de los de la sección:
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["teamId must be a UUID"]` | `teamId` falta o no es un UUID. |
+| `400` | `["membersIds should not be empty", ...]` | `membersIds` falta, viene vacío o tiene elementos que no son UUID. |
+| `404` | `No existe un equipo con id <teamId>` | El equipo no existe o pertenece a otro workspace. |
 
 ---
 

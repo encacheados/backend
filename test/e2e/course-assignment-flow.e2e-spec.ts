@@ -149,9 +149,28 @@ describe('Flujo de asignación de cursos (e2e)', () => {
       });
 
     await asMember('get', '/api/me/courses', ana.token).expect(200, {
-      courses: [{ id: course.id, title: course.title, status: 'published' }],
+      completed: [],
+      inProgress: [
+        {
+          id: course.id,
+          title: course.title,
+          status: 'pending',
+          dueAt: firstDueAt,
+          progressPercentage: 0,
+          blockedReason: null,
+          teams: [
+            { id: support.id, name: 'Soporte' },
+            { id: sales.id, name: 'Ventas' },
+          ],
+        },
+      ],
+      blocked: [],
     });
-    await asMember('get', '/api/me/courses', carla.token).expect(200, { courses: [] });
+    await asMember('get', '/api/me/courses', carla.token).expect(200, {
+      completed: [],
+      inProgress: [],
+      blocked: [],
+    });
     const { body: anaAssignments } = await asMember('get', '/api/me/assignments', ana.token).expect(200);
     expect(anaAssignments).toEqual([
       expect.objectContaining({

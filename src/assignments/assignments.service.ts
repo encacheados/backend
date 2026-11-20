@@ -23,6 +23,7 @@ import {
   TeamRoster,
 } from './assignment.types';
 import { MIN_DUE_NOTICE_HOURS, hasMinimumNotice } from './due-dates';
+import { calculateProgressPercentage } from './progress';
 
 const COURSE_ASSIGNMENT_SELECT = {
   id: true,
@@ -320,8 +321,7 @@ export class AssignmentsService {
         courseVersionId: courseVersion.id,
         title: courseVersion.course.title,
         ...assignment,
-        progressPercentage:
-          totalModules === 0 ? 0 : Math.round((_count.moduleProgress / totalModules) * 100),
+        progressPercentage: calculateProgressPercentage(_count.moduleProgress, totalModules),
       };
     });
   }
