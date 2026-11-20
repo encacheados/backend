@@ -108,6 +108,30 @@ La contraseña y su hash nunca se devuelven.
 
 **Email:** se le quitan los espacios de los extremos y se guarda en minúsculas.
 
+**Estado de una asignación**
+
+Cada asignación de un colaborador tiene un estado de seguimiento y un estado de acceso. Se calculan al momento de la consulta con una sola definición, que comparten [`GET /api/me/assignments`](#get-apimeassignments), la lectura de cursos, las métricas y los recordatorios.
+
+| Seguimiento (`tracking`) | Cuándo | Acceso (`accessState`) | `canViewMaterials` | `canTakeEvaluation` |
+|---|---|---|---|---|
+| `revoked` | No es miembro activo de ningún equipo con el curso. Tiene prioridad sobre los demás. | `revoked` | `false` | `false` |
+| `completed` | `status` es `completed`, aunque haya terminado después del plazo. | `active` | `true` | `false` |
+| `overdue_incomplete` | No está completada y su plazo efectivo ya pasó (`dueAt <= ahora`). | `overdue_read_only` | `true` | `false` |
+| `active` | No está completada y su plazo no ha pasado o no tiene plazo. | `active` | `true` | si le quedan intentos |
+
+- **Plazo efectivo (`dueAt`):** el más lejano entre los equipos activos que le dan el curso. `null` si alguno no tiene plazo o si está revocada.
+- **Intentos:** `canTakeEvaluation` exige acceso `active`, no estar completada y que los intentos usados sean menos que `maxAttempts` (sin límite si es `null`).
+- **A tiempo (`completedOnTime`):** completada con `completedAt <= dueAt`, o completada sin plazo. Se calcula también para las revocadas.
+
+**Contadores:** las métricas cuentan las asignaciones por seguimiento, sin contar las revocadas. Cada asignación cae en un solo grupo.
+
+| Contador | Qué cuenta |
+|---|---|
+| `assigned` | Asignaciones no revocadas. Es la suma de los otros tres. |
+| `completed` | `completed`, a tiempo o tarde. |
+| `overdueIncomplete` | `overdue_incomplete`. |
+| `active` | `active`. |
+
 ### Documentación interactiva
 
 El backend publica el contrato en formato OpenAPI y una página de Swagger UI para probar las rutas. Se generan desde el código, así que siempre muestran las rutas, los campos y los errores vigentes.
@@ -359,7 +383,7 @@ La lista viene ordenada por nombre del workspace. Si el usuario no tiene membres
 
 Lista los cursos asignados al usuario autenticado en el workspace del header. **Requiere token y `X-Workspace-Id`.**
 
-Incluye una asignación mientras la persona sea miembro activo de algún equipo que tiene el curso. Si sale de todos esos equipos, la asignación deja de aparecer, aunque se conserva.
+Incluye todas las asignaciones de la persona, también las de cursos que ya no tiene porque salió de todos los equipos que lo tenían. Esas vienen con `accessState: "revoked"` y conservan su avance. Ver [estado de una asignación](#modelos-compartidos).
 
 **Respuesta `200 OK`**
 
@@ -372,8 +396,13 @@ Incluye una asignación mientras la persona sea miembro activo de algún equipo 
     "title": "Protección de datos personales",
     "status": "in_progress",
     "startedAt": "2026-10-20T12:00:00.000Z",
+    "completedAt": null,
     "dueAt": "2026-10-31T02:59:00.000Z",
-    "progressPercentage": 45
+    "progressPercentage": 45,
+    "accessState": "active",
+    "canViewMaterials": true,
+    "canTakeEvaluation": true,
+    "completedOnTime": false
   }
 ]
 ```
@@ -386,10 +415,15 @@ Incluye una asignación mientras la persona sea miembro activo de algún equipo 
 | `title` | string | Título del curso. |
 | `status` | string | `pending`, `in_progress` o `completed`. |
 | `startedAt` | string \| null | Fecha de inicio en ISO 8601 (UTC). `null` si no ha empezado. |
-| `dueAt` | string \| null | Plazo efectivo en ISO 8601 (UTC): el más lejano entre los equipos activos que le dan el curso. `null` si alguno de esos equipos no tiene plazo. |
+| `completedAt` | string \| null | Fecha de término en ISO 8601 (UTC). `null` si no está completada. |
+| `dueAt` | string \| null | Plazo efectivo en ISO 8601 (UTC): el más lejano entre los equipos activos que le dan el curso. `null` si alguno de esos equipos no tiene plazo o si está revocada. |
 | `progressPercentage` | number | Entero de 0 a 100: módulos completados sobre módulos de la versión. `0` si la versión no tiene módulos. |
+| `accessState` | string | `active`, `overdue_read_only` (vencida sin completar: solo lectura) o `revoked` (sin equipo activo con el curso). |
+| `canViewMaterials` | boolean | Puede abrir el curso, sus módulos y sus archivos. `false` solo si está revocada. |
+| `canTakeEvaluation` | boolean | Puede rendir la evaluación: acceso `active`, no completada y con intentos disponibles. |
+| `completedOnTime` | boolean | Completada en o antes del plazo, o completada sin plazo. |
 
-La lista viene ordenada por el plazo efectivo, de menor a mayor, con las asignaciones sin plazo al final. Si el usuario no tiene asignaciones, devuelve `[]`.
+La lista viene ordenada por el plazo efectivo, de menor a mayor, con las asignaciones sin plazo después y las revocadas al final. Si el usuario no tiene asignaciones, devuelve `[]`.
 
 Una persona tiene como máximo una asignación por curso.
 
@@ -835,7 +869,7 @@ El admin crea el curso y le asigna un instructor (rutas de [cursos](#cursos)). D
 **Reglas**
 
 - **Quién edita:** solo el instructor asignado al curso. El `admin`, los demás instructores y los colaboradores reciben `403`.
-- **Quién lee** (`GET`): el instructor asignado y los colaboradores con una asignación del curso que además son miembros activos de algún equipo que tiene el curso. Un plazo vencido no quita la lectura. Los colaboradores no ven `isCorrect` en las preguntas ni `readiness` en el curso. El `admin` ve los cursos con [`GET /api/courses`](#get-apicourses).
+- **Quién lee** (`GET`): el instructor asignado y los colaboradores con una asignación del curso cuyo [estado](#modelos-compartidos) tiene `canViewMaterials`, es decir, que siguen siendo miembros activos de algún equipo que tiene el curso. Un plazo vencido no quita la lectura (`overdue_read_only`). Si el colaborador tiene asignaciones en dos versiones del curso, lee la que todavía puede ver. Los colaboradores no ven `isCorrect` en las preguntas ni `readiness` en el curso. El `admin` ve los cursos con [`GET /api/courses`](#get-apicourses).
 - **Versión:** el curso tiene versiones (ver `status` en [`GET /api/courses`](#get-apicourses)). Solo se edita la versión en borrador (`draft`). Al [publicar](#post-apicoursescourseidpublish), el borrador pasa a `published` y el curso **ya no se puede editar**: cualquier escritura responde `409`.
 - **Qué versión se lee:** el instructor lee el borrador o, si no hay, la versión publicada. Un colaborador lee la versión que tiene asignada.
 - **Nombres:** estas rutas usan `name` para el curso y los módulos, como pidió el frontend, y `passingScore` para el puntaje de aprobación en todas partes. Las rutas anteriores de cursos (`GET` y `POST /api/courses`, `GET /api/me/courses`) siguen usando `title`. Es el mismo dato.
@@ -848,6 +882,7 @@ El admin crea el curso y le asigna un instructor (rutas de [cursos](#cursos)). D
 | `400` | `Validation failed (uuid is expected)` | Un id de la ruta no es un UUID. |
 | `403` | `Solo el instructor asignado puede editar este curso` | Escrituras: el usuario no es el instructor asignado. |
 | `403` | `No tienes acceso a este curso` | Lecturas: el usuario no es el instructor asignado ni un colaborador con el curso asignado. |
+| `403` | `Ya no tienes acceso a este curso` | Lecturas: el colaborador tuvo el curso, pero ya no es miembro activo de ningún equipo que lo tenga (`revoked`). |
 | `404` | `No existe un curso con id <courseId> en este workspace` | El curso no existe o es de otro workspace. |
 | `409` | `El curso ya está publicado y no se puede editar` | Escrituras sobre un curso que no tiene borrador. |
 

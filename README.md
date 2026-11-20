@@ -181,6 +181,7 @@ Course → CourseVersion → TeamCourse (equipo + versión, con su plazo)
 - Un `TeamCourse` registra que un equipo tiene una versión de un curso y su plazo (`dueAt`). La versión debe ser de un curso del mismo workspace del equipo.
 - Un `CourseAssignment` es el seguimiento individual (estado, avance, intentos). Hay uno por persona y curso, aunque la persona esté en varios equipos que lo tienen.
 - Un colaborador accede a un curso mientras sea miembro activo (`leftAt` vacío) de algún equipo con su `TeamCourse` y tenga su `CourseAssignment`. Salir de un equipo no borra el seguimiento: al volver, lo recupera.
+- El estado de cada asignación (`active`, `overdue_read_only`, `revoked`) y los contadores de métricas salen de `src/assignments/assignment-state.ts`. Úsalo en vez de repetir la regla; la tabla está en [API.md](API.md#modelos-compartidos).
 
 Hay dos formas de probarlo.
 
