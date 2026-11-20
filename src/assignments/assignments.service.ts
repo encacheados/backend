@@ -70,11 +70,9 @@ export class AssignmentsService {
     request: AssignmentRequest,
   ): Promise<AssignmentCreationResponse> {
     const target = await this.buildTarget(tx, request);
-    const plan: AssignmentPlan = {
-      target,
-      roster: await this.buildRoster(tx, target),
-      teamCourse: await this.findTeamCourse(tx, target),
-    };
+    const teamCourse = await this.findTeamCourse(tx, target);
+    const roster = await this.buildRoster(tx, target);
+    const plan: AssignmentPlan = { target, roster, teamCourse };
 
     const dueAt = await this.prepareTeamCourse(tx, plan);
     const created = await this.createAssignments(tx, plan);
