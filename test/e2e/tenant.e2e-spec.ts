@@ -1167,7 +1167,21 @@ describe('Multi-tenant (e2e)', () => {
         .get('/api/me/courses')
         .set('Authorization', token)
         .set('X-Workspace-Id', data.workspaceA)
-        .expect(200, { courses: [{ id: course.id, title: course.title, status: 'published' }] });
+        .expect(200, {
+          completed: [],
+          inProgress: [
+            {
+              id: course.id,
+              title: course.title,
+              status: 'pending',
+              dueAt: null,
+              progressPercentage: 0,
+              blockedReason: null,
+              teams: [{ id: team.id, name: team.name }],
+            },
+          ],
+          blocked: [],
+        });
     });
 
     it('responde 400 si el equipo no tiene colaboradores activos', async () => {
@@ -1198,6 +1212,93 @@ describe('Multi-tenant (e2e)', () => {
       const course = await createCourse('published');
 
       await postAssignment({ courseId: course.id, teamId: randomUUID() }).expect(404);
+    });
+
+    describe('GET /api/assignments/assignable-teams', () => {
+      const listAssignable = (token = tokens.adminA) =>
+        request(app.getHttpServer())
+          .get(`${assignmentsPath}/assignable-teams`)
+          .set('Authorization', token)
+          .set('X-Workspace-Id', data.workspaceA);
+
+      const addNewcomer = async (teamId: string) =>
+        prisma.teamUser.create({
+          data: { teamId, userId: await createCollaborator(), workspaceId: data.workspaceA },
+        });
+
+      it('entrega cada curso publicado con los equipos sin el curso', async () => {
+        const course = await createCourse('published');
+        const draft = await createCourse('draft');
+        const team = await createTeam([await createCollaborator()]);
+
+        const { body } = await listAssignable().expect(200);
+
+        expect(body[course.id]).toEqual(
+          expect.arrayContaining([
+            {
+              teamId: team.id,
+              name: team.name,
+              pendingMembersCount: 1,
+              hasCourse: false,
+              dueAt: null,
+            },
+          ]),
+        );
+        expect(body).not.toHaveProperty(draft.id);
+      });
+
+      it('saca al equipo ya asignado y lo vuelve a mostrar si llega alguien', async () => {
+        const course = await createCourse('published');
+        const team = await createTeam([await createCollaborator()]);
+        await postAssignment({
+          courseId: course.id,
+          teamId: team.id,
+          dueAt: '2099-12-01T12:00:00.000Z',
+        }).expect(201);
+
+        const before = await listAssignable().expect(200);
+        expect(before.body[course.id]).not.toContainEqual(
+          expect.objectContaining({ teamId: team.id }),
+        );
+
+        await addNewcomer(team.id);
+        const after = await listAssignable().expect(200);
+        expect(after.body[course.id]).toContainEqual({
+          teamId: team.id,
+          name: team.name,
+          pendingMembersCount: 1,
+          hasCourse: true,
+          dueAt: '2099-12-01T12:00:00.000Z',
+        });
+      });
+
+      it('no muestra un equipo con el curso cuyo plazo vence en menos de 24 horas', async () => {
+        const course = await createCourse('published');
+        const team = await createTeam([await createCollaborator()]);
+        await postAssignment({ courseId: course.id, teamId: team.id }).expect(201);
+        await prisma.teamCourse.updateMany({
+          where: { teamId: team.id },
+          data: { dueAt: new Date(Date.now() + 3_600_000) },
+        });
+        await addNewcomer(team.id);
+
+        const { body } = await listAssignable().expect(200);
+
+        expect(body[course.id]).not.toContainEqual(expect.objectContaining({ teamId: team.id }));
+      });
+
+      it('no muestra equipos sin colaboradores activos', async () => {
+        const course = await createCourse('published');
+        const empty = await createTeam([]);
+
+        const { body } = await listAssignable().expect(200);
+
+        expect(body[course.id]).not.toContainEqual(expect.objectContaining({ teamId: empty.id }));
+      });
+
+      it('responde 403 a quien no es administrador', async () => {
+        await listAssignable(tokens.collaboratorA).expect(403);
+      });
     });
 
     it('responde 404 si el equipo es de otro workspace', async () => {
