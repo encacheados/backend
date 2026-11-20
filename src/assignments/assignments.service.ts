@@ -13,7 +13,7 @@ import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
 import { buildActiveCollaboratorWhere } from '../teams/team-members';
 import { CreateAssignmentDto } from './dto/create-assignment.dto';
-import { AssignmentCreationResponse, AssignmentsResponse } from './assignment.response';
+import { AssignmentCreationResponse } from './assignment.response';
 import {
   AssignmentPlan,
   AssignmentRequest,
@@ -22,29 +22,6 @@ import {
   TeamRoster,
 } from './assignment.types';
 import { MIN_DUE_NOTICE_HOURS, hasMinimumNotice } from './due-dates';
-import { calculateProgressPercentage } from './progress';
-
-const COURSE_ASSIGNMENT_SELECT = {
-  id: true,
-  status: true,
-  startedAt: true,
-  dueAt: true,
-  _count: {
-    select: { moduleProgress: { where: { completedAt: { not: null } } } },
-  },
-  courseVersion: {
-    select: {
-      id: true,
-      course: {
-        select: {
-          id: true,
-          title: true
-        }
-      },
-      _count: {select: {modules: true}}
-    }
-  },
-} satisfies Prisma.CourseAssignmentSelect;
 
 @Injectable()
 export class AssignmentsService {
@@ -296,28 +273,5 @@ export class AssignmentsService {
       createdAssignmentsCount: created,
       skippedAssignmentsCount: roster.memberIds.length - created,
     };
-  }
-
-  async listForUser(
-    userId: string,
-  ): Promise<AssignmentsResponse[]> {
-    
-    const assignments = await this.tenantPrisma.courseAssignment.findMany({
-      where: { userId },
-      select: COURSE_ASSIGNMENT_SELECT,
-      orderBy: [{ dueAt: {sort: 'asc', nulls: 'last'}}]
-    });
-
-    return assignments.map(({ id, courseVersion, _count, ...assignment }) => {
-      const totalModules = courseVersion._count.modules;
-      return {
-        assignmentId: id.toString(),
-        courseId: courseVersion.course.id,
-        courseVersionId: courseVersion.id,
-        title: courseVersion.course.title,
-        ...assignment,
-        progressPercentage: calculateProgressPercentage(_count.moduleProgress, totalModules),
-      };
-    });
   }
 }

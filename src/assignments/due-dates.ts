@@ -24,3 +24,10 @@ function hasUnlimitedDueAt(teamDueDates: (Date | null)[]): boolean {
 function isDate(dueAt: Date | null): dueAt is Date {
   return dueAt !== null;
 }
+
+export function compareDueDates(a: Date | null, b: Date | null): number {
+  if (a === b) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  return a.getTime() - b.getTime();
+}

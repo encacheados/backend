@@ -1,5 +1,5 @@
 import { AssignmentStatus } from '../generated/prisma/client';
-import { isPastDue } from '../assignments/due-dates';
+import { compareDueDates, isPastDue } from '../assignments/due-dates';
 import { BlockedReason, CourseGroup, CourseStanding } from './collaborator-courses.types';
 
 export function resolveBlockedReason(standing: CourseStanding, now: Date): BlockedReason | null {
@@ -22,7 +22,7 @@ export function compareByDueAtAndTitle(
   a: { dueAt: Date | null; title: string },
   b: { dueAt: Date | null; title: string },
 ): number {
-  return compareDueAt(a.dueAt, b.dueAt) || a.title.localeCompare(b.title);
+  return compareDueDates(a.dueAt, b.dueAt) || a.title.localeCompare(b.title);
 }
 
 function isCompleted(status: AssignmentStatus): boolean {
@@ -31,11 +31,4 @@ function isCompleted(status: AssignmentStatus): boolean {
 
 function hasExhaustedAttempts({ attemptsUsed, maxAttempts }: CourseStanding): boolean {
   return maxAttempts !== null && attemptsUsed >= maxAttempts;
-}
-
-function compareDueAt(a: Date | null, b: Date | null): number {
-  if (a === b) return 0;
-  if (a === null) return 1;
-  if (b === null) return -1;
-  return a.getTime() - b.getTime();
 }

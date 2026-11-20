@@ -1,4 +1,4 @@
-import { hasMinimumNotice, isPastDue, resolveEffectiveDueAt } from './due-dates';
+import { compareDueDates, hasMinimumNotice, isPastDue, resolveEffectiveDueAt } from './due-dates';
 
 describe('due-dates', () => {
   const now = new Date('2026-11-20T12:00:00Z');
@@ -51,6 +51,15 @@ describe('due-dates', () => {
     it('un plazo futuro o vacío no está vencido', () => {
       expect(isPastDue(hoursFromNow(1), now)).toBe(false);
       expect(isPastDue(null, now)).toBe(false);
+    });
+  });
+
+  describe('compareDueDates', () => {
+    it('ordena por fecha y deja al final los sin plazo', () => {
+      const early = new Date('2026-11-01T00:00:00Z');
+      const late = new Date('2026-12-01T00:00:00Z');
+
+      expect([null, late, early].sort(compareDueDates)).toEqual([early, late, null]);
     });
   });
 });

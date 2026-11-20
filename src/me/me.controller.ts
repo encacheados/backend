@@ -19,14 +19,14 @@ import { UserRole } from '../generated/prisma/client';
 import { UserWorkspaceSummary } from '../workspaces/workspace.response';
 import { WorkspacesService } from '../workspaces/workspaces.service';
 import { AssignmentsResponse } from '../assignments/assignment.response';
-import { AssignmentsService } from '../assignments/assignments.service';
+import { MemberAssignmentsService } from '../assignments/member-assignments.service';
 
 @ApiTags('me')
 @Controller('me')
 export class MeController {
   constructor(
     private readonly workspacesService: WorkspacesService,
-    private readonly assignmentsService: AssignmentsService,
+    private readonly memberAssignments: MemberAssignmentsService,
     private readonly coursesService: CoursesService,
   ) {}
 
@@ -41,7 +41,7 @@ export class MeController {
   @ApiWorkspace()
   @Get('assignments')
   listAssignments(@CurrentUser() user: AuthenticatedUser): Promise<AssignmentsResponse[]> {
-    return this.assignmentsService.listForUser(user.id);
+    return this.memberAssignments.listForUser(user.id);
   }
 
   @ApiWorkspace({ 403: ['Eres admin del workspace'] })

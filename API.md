@@ -359,6 +359,8 @@ La lista viene ordenada por nombre del workspace. Si el usuario no tiene membres
 
 Lista los cursos asignados al usuario autenticado en el workspace del header. **Requiere token y `X-Workspace-Id`.**
 
+Incluye una asignación mientras la persona sea miembro activo de algún equipo que tiene el curso. Si sale de todos esos equipos, la asignación deja de aparecer, aunque se conserva.
+
 **Respuesta `200 OK`**
 
 ```json
@@ -384,10 +386,10 @@ Lista los cursos asignados al usuario autenticado en el workspace del header. **
 | `title` | string | Título del curso. |
 | `status` | string | `pending`, `in_progress`, `completed` o `expired`. |
 | `startedAt` | string \| null | Fecha de inicio en ISO 8601 (UTC). `null` si no ha empezado. |
-| `dueAt` | string \| null | Fecha límite en ISO 8601 (UTC). `null` si no tiene plazo. |
+| `dueAt` | string \| null | Plazo efectivo en ISO 8601 (UTC): el más lejano entre los equipos activos que le dan el curso. `null` si alguno de esos equipos no tiene plazo. |
 | `progressPercentage` | number | Entero de 0 a 100: módulos completados sobre módulos de la versión. `0` si la versión no tiene módulos. |
 
-La lista viene ordenada por `dueAt` ascendente, con las asignaciones sin plazo al final. Si el usuario no tiene asignaciones, devuelve `[]`.
+La lista viene ordenada por el plazo efectivo, de menor a mayor, con las asignaciones sin plazo al final. Si el usuario no tiene asignaciones, devuelve `[]`.
 
 Una persona tiene como máximo una asignación por curso.
 
