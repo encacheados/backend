@@ -127,7 +127,9 @@ describe('Acceso a cursos por equipos (e2e)', () => {
 
     await expect(readCourseRoutes(courseId, ana.token)).resolves.toEqual([403, 403, 403, 403]);
     await expect(listMyCourses(ana.token)).resolves.toEqual(emptyGroups);
-    await expect(listMyAssignments(ana.token)).resolves.toEqual([]);
+    await expect(listMyAssignments(ana.token)).resolves.toEqual([
+      expect.objectContaining({ courseId, accessState: 'revoked', canViewMaterials: false }),
+    ]);
     await expect(countAssignments(ana.id, courseId)).resolves.toBe(1);
   });
 

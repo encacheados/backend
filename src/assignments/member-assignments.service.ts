@@ -1,71 +1,59 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '../generated/prisma/client';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
-import { buildEnablingTeamCoursesSelect, buildTeamAccessWhere } from '../team-courses/team-access';
+import { AssignmentFactsRow, buildAssignmentFactsSelect, toAssignmentFacts } from './assignment-facts';
+import { resolveAssignmentState } from './assignment-state';
 import { AssignmentsResponse } from './assignment.response';
-import { compareDueDates, resolveEffectiveDueAt } from './due-dates';
+import { compareDueDates } from './due-dates';
 import { calculateProgressPercentage } from './progress';
-
-function buildAssignmentSelect(userId: string) {
-  return {
-    id: true,
-    status: true,
-    startedAt: true,
-    _count: { select: { moduleProgress: { where: { completedAt: { not: null } } } } },
-    courseVersion: {
-      select: {
-        id: true,
-        course: { select: { id: true, title: true } },
-        _count: { select: { modules: true } },
-        ...buildEnablingTeamCoursesSelect(userId),
-      },
-    },
-  } satisfies Prisma.CourseAssignmentSelect;
-}
-
-type AssignmentRow = Prisma.CourseAssignmentGetPayload<{
-  select: ReturnType<typeof buildAssignmentSelect>;
-}>;
 
 @Injectable()
 export class MemberAssignmentsService {
   constructor(@InjectTenantPrisma() private readonly tenantPrisma: TenantPrismaClient) {}
 
   async listForUser(userId: string): Promise<AssignmentsResponse[]> {
-    const rows = await this.findAccessibleAssignments(userId);
-    return rows.map((row) => this.buildAssignment(row)).sort(compareByDueAt);
+    const rows = await this.findUserAssignments(userId);
+    const now = new Date();
+    return rows.map((row) => this.buildAssignment(row, now)).sort(compareRevokedLastThenDueAt);
   }
 
-  private findAccessibleAssignments(userId: string): Promise<AssignmentRow[]> {
+  private findUserAssignments(userId: string): Promise<AssignmentFactsRow[]> {
     return this.tenantPrisma.courseAssignment.findMany({
-      where: { userId, courseVersion: buildTeamAccessWhere(userId) },
-      select: buildAssignmentSelect(userId),
+      where: { userId },
+      select: buildAssignmentFactsSelect(userId),
     });
   }
 
-  private buildAssignment({
-    id,
-    status,
-    startedAt,
-    _count,
-    courseVersion,
-  }: AssignmentRow): AssignmentsResponse {
+  private buildAssignment(row: AssignmentFactsRow, now: Date): AssignmentsResponse {
+    const facts = toAssignmentFacts(row);
+    const { accessState, canViewMaterials, canTakeEvaluation, completedOnTime } =
+      resolveAssignmentState(facts, now);
+    const { courseVersion } = row;
     return {
-      assignmentId: id.toString(),
+      assignmentId: row.id.toString(),
       courseId: courseVersion.course.id,
       courseVersionId: courseVersion.id,
       title: courseVersion.course.title,
-      status,
-      startedAt,
-      dueAt: resolveEffectiveDueAt(courseVersion.teamCourses.map(({ dueAt }) => dueAt)),
+      status: row.status,
+      startedAt: row.startedAt,
+      completedAt: row.completedAt,
+      dueAt: facts.dueAt,
       progressPercentage: calculateProgressPercentage(
-        _count.moduleProgress,
+        row._count.moduleProgress,
         courseVersion._count.modules,
       ),
+      accessState,
+      canViewMaterials,
+      canTakeEvaluation,
+      completedOnTime,
     };
   }
 }
 
-function compareByDueAt(a: AssignmentsResponse, b: AssignmentsResponse): number {
-  return compareDueDates(a.dueAt, b.dueAt);
+function compareRevokedLastThenDueAt(a: AssignmentsResponse, b: AssignmentsResponse): number {
+  const revokedOrder = Number(isRevoked(a)) - Number(isRevoked(b));
+  return revokedOrder || compareDueDates(a.dueAt, b.dueAt);
+}
+
+function isRevoked({ accessState }: AssignmentsResponse): boolean {
+  return accessState === 'revoked';
 }
