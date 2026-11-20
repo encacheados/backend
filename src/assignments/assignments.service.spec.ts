@@ -149,6 +149,14 @@ describe('AssignmentsService', () => {
         ]);
       });
 
+      it('lee el curso del equipo antes que las asignaciones, para que una solicitud paralela termine en 409', async () => {
+        await assign();
+
+        expect(tx.teamCourse.findUnique.mock.invocationCallOrder[0]).toBeLessThan(
+          tx.courseAssignment.findMany.mock.invocationCallOrder[0],
+        );
+      });
+
       it('responde 409 si no falta ningún miembro', async () => {
         tx.teamCourse.findUnique.mockResolvedValue({ dueAt: null });
         tx.courseAssignment.findMany.mockResolvedValue([{ userId }, { userId: otherUserId }]);
