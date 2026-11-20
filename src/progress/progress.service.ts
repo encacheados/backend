@@ -5,15 +5,21 @@ import {
   toAssignmentFacts,
 } from '../assignments/assignment-facts';
 import { resolveAssignmentState } from '../assignments/assignment-state';
+import { calculateProgressPercentage } from '../assignments/progress';
 import { NO_COURSE_ACCESS, REVOKED_COURSE_ACCESS } from '../courses/access/course-api-errors';
 import { AssignmentStatus, Prisma } from '../generated/prisma/client';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
-import { MODULE_NOT_IN_COURSE } from './progress-api-errors';
+import { CourseCompletionService } from './course-completion.service';
+import { ModuleCompletionResponse } from './module-completion.response';
+import { MODULE_NOT_IN_COURSE, OVERDUE_READ_ONLY } from './progress-api-errors';
 import { LearnerAssignment } from './progress.types';
 
 @Injectable()
 export class ProgressService {
-  constructor(@InjectTenantPrisma() private readonly tenantPrisma: TenantPrismaClient) {}
+  constructor(
+    @InjectTenantPrisma() private readonly tenantPrisma: TenantPrismaClient,
+    private readonly courseCompletion: CourseCompletionService,
+  ) {}
 
   async openModule(userId: string, courseId: string, moduleId: string): Promise<void> {
     const assignment = await this.findLearnerAssignment(userId, courseId);
@@ -23,6 +29,25 @@ export class ProgressService {
     await this.tenantPrisma.$transaction(async (tx) => {
       await this.markModuleStarted(tx, assignment.id, moduleId);
       await this.markAssignmentStarted(tx, assignment.id);
+    });
+  }
+
+  async completeModule(
+    userId: string,
+    courseId: string,
+    moduleId: string,
+  ): Promise<ModuleCompletionResponse> {
+    const assignment = await this.findLearnerAssignment(userId, courseId);
+    this.ensureCanProgress(assignment);
+    await this.assertModuleInVersion(moduleId, assignment.courseVersionId);
+
+    return this.tenantPrisma.$transaction(async (tx) => {
+      await this.markModuleStarted(tx, assignment.id, moduleId);
+      await this.markModuleCompleted(tx, assignment.id, moduleId);
+      await this.markAssignmentStarted(tx, assignment.id);
+      const courseCompleted = await this.courseCompletion.tryComplete(tx, assignment.id);
+      const progressPercentage = await this.calculateProgress(tx, assignment);
+      return { progressPercentage, courseCompleted };
     });
   }
 
@@ -58,6 +83,17 @@ export class ProgressService {
     }
   }
 
+  private ensureCanProgress(assignment: LearnerAssignment): void {
+    this.ensureCanViewMaterials(assignment);
+    if (this.isReadOnly(assignment)) {
+      throw new ForbiddenException(OVERDUE_READ_ONLY);
+    }
+  }
+
+  private isReadOnly({ state }: LearnerAssignment): boolean {
+    return state.accessState === 'overdue_read_only';
+  }
+
   private async assertModuleInVersion(moduleId: string, courseVersionId: string): Promise<void> {
     const module = await this.tenantPrisma.module.findFirst({
       where: { id: moduleId, courseVersionId },
@@ -80,10 +116,32 @@ export class ProgressService {
     });
   }
 
+  private async markModuleCompleted(
+    tx: Prisma.TransactionClient,
+    assignmentId: bigint,
+    moduleId: string,
+  ): Promise<void> {
+    await tx.moduleProgress.updateMany({
+      where: { assignmentId, moduleId, completedAt: null },
+      data: { completedAt: new Date() },
+    });
+  }
+
   private async markAssignmentStarted(tx: Prisma.TransactionClient, assignmentId: bigint): Promise<void> {
     await tx.courseAssignment.updateMany({
       where: { id: assignmentId, status: AssignmentStatus.pending },
       data: { status: AssignmentStatus.in_progress, startedAt: new Date() },
     });
+  }
+
+  private async calculateProgress(
+    tx: Prisma.TransactionClient,
+    { id, courseVersionId }: LearnerAssignment,
+  ): Promise<number> {
+    const [completedModules, totalModules] = await Promise.all([
+      tx.moduleProgress.count({ where: { assignmentId: id, completedAt: { not: null } } }),
+      tx.module.count({ where: { courseVersionId } }),
+    ]);
+    return calculateProgressPercentage(completedModules, totalModules);
   }
 }

@@ -6,7 +6,7 @@ import { ProgressService } from './progress.service';
 
 describe('ProgressController', () => {
   let controller: ProgressController;
-  const service = { openModule: jest.fn() };
+  const service = { openModule: jest.fn(), completeModule: jest.fn() };
 
   const courseId = '5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b';
   const moduleId = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
@@ -31,6 +31,20 @@ describe('ProgressController', () => {
   it('open responde 204', () => {
     expect(Reflect.getMetadata(HTTP_CODE_METADATA, ProgressController.prototype.open)).toBe(
       HttpStatus.NO_CONTENT,
+    );
+  });
+
+  it('complete delega con el usuario, el curso y el módulo', async () => {
+    const result = { progressPercentage: 50, courseCompleted: false };
+    service.completeModule.mockResolvedValue(result);
+
+    await expect(controller.complete(user, courseId, moduleId)).resolves.toBe(result);
+    expect(service.completeModule).toHaveBeenCalledWith(user.id, courseId, moduleId);
+  });
+
+  it('complete responde 200', () => {
+    expect(Reflect.getMetadata(HTTP_CODE_METADATA, ProgressController.prototype.complete)).toBe(
+      HttpStatus.OK,
     );
   });
 });

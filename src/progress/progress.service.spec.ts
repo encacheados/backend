@@ -1,14 +1,17 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { TENANT_PRISMA } from '../prisma/tenant-prisma';
+import { CourseCompletionService } from './course-completion.service';
 import { ProgressService } from './progress.service';
 
 describe('ProgressService', () => {
   let service: ProgressService;
   const tx = {
-    moduleProgress: { upsert: jest.fn() },
+    moduleProgress: { upsert: jest.fn(), updateMany: jest.fn(), count: jest.fn() },
     courseAssignment: { updateMany: jest.fn() },
+    module: { count: jest.fn() },
   };
+  const courseCompletion = { tryComplete: jest.fn() };
   const tenantPrisma = {
     courseAssignment: { findMany: jest.fn() },
     module: { findFirst: jest.fn() },
@@ -58,7 +61,11 @@ describe('ProgressService', () => {
     tenantPrisma.module.findFirst.mockResolvedValue({ id: moduleId });
     tenantPrisma.$transaction.mockImplementation((run: (client: typeof tx) => unknown) => run(tx));
     const moduleRef = await Test.createTestingModule({
-      providers: [ProgressService, { provide: TENANT_PRISMA, useValue: tenantPrisma }],
+      providers: [
+        ProgressService,
+        { provide: TENANT_PRISMA, useValue: tenantPrisma },
+        { provide: CourseCompletionService, useValue: courseCompletion },
+      ],
     }).compile();
     service = moduleRef.get(ProgressService);
   });
@@ -131,6 +138,84 @@ describe('ProgressService', () => {
       tenantPrisma.module.findFirst.mockResolvedValue(null);
 
       await expect(service.openModule(userId, courseId, moduleId)).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(tenantPrisma.$transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('completeModule', () => {
+    beforeEach(() => {
+      tx.moduleProgress.count.mockResolvedValue(1);
+      tx.module.count.mockResolvedValue(2);
+      courseCompletion.tryComplete.mockResolvedValue(false);
+    });
+
+    it('crea el progreso si no existía y marca completedAt solo si estaba vacío', async () => {
+      await service.completeModule(userId, courseId, moduleId);
+
+      expect(tx.moduleProgress.upsert).toHaveBeenCalledWith({
+        where: { assignmentId_moduleId: { assignmentId: BigInt(1), moduleId } },
+        create: { assignmentId: BigInt(1), moduleId },
+        update: {},
+      });
+      expect(tx.moduleProgress.updateMany).toHaveBeenCalledWith({
+        where: { assignmentId: BigInt(1), moduleId, completedAt: null },
+        data: { completedAt: now },
+      });
+    });
+
+    it('pasa la asignación a in_progress si estaba pendiente', async () => {
+      await service.completeModule(userId, courseId, moduleId);
+
+      expect(tx.courseAssignment.updateMany).toHaveBeenCalledWith({
+        where: { id: BigInt(1), status: 'pending' },
+        data: { status: 'in_progress', startedAt: now },
+      });
+    });
+
+    it('intenta completar el curso dentro de la misma transacción', async () => {
+      await service.completeModule(userId, courseId, moduleId);
+
+      expect(courseCompletion.tryComplete).toHaveBeenCalledWith(tx, BigInt(1));
+    });
+
+    it('responde el avance de la versión asignada y si el curso quedó completado', async () => {
+      courseCompletion.tryComplete.mockResolvedValue(true);
+      tx.moduleProgress.count.mockResolvedValue(2);
+
+      await expect(service.completeModule(userId, courseId, moduleId)).resolves.toEqual({
+        progressPercentage: 100,
+        courseCompleted: true,
+      });
+      expect(tx.moduleProgress.count).toHaveBeenCalledWith({
+        where: { assignmentId: BigInt(1), completedAt: { not: null } },
+      });
+      expect(tx.module.count).toHaveBeenCalledWith({ where: { courseVersionId: currentVersionId } });
+    });
+
+    it('responde 403 si el curso venció sin completarse', async () => {
+      tenantPrisma.courseAssignment.findMany.mockResolvedValue([overdue]);
+
+      await expect(service.completeModule(userId, courseId, moduleId)).rejects.toThrow(
+        new ForbiddenException('El plazo del curso venció; solo puedes revisar el material'),
+      );
+      expect(tenantPrisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('responde 403 si la asignación está revocada', async () => {
+      tenantPrisma.courseAssignment.findMany.mockResolvedValue([revoked]);
+
+      await expect(service.completeModule(userId, courseId, moduleId)).rejects.toThrow(
+        new ForbiddenException('Ya no tienes acceso a este curso'),
+      );
+      expect(tenantPrisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('responde 404 si el módulo no es de la versión asignada', async () => {
+      tenantPrisma.module.findFirst.mockResolvedValue(null);
+
+      await expect(service.completeModule(userId, courseId, moduleId)).rejects.toThrow(
         NotFoundException,
       );
       expect(tenantPrisma.$transaction).not.toHaveBeenCalled();
