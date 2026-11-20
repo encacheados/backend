@@ -1,0 +1,17 @@
+import { ErrorCauses } from '../common/swagger/api-errors.decorator';
+import {
+  INVALID_ROUTE_ID,
+  NO_COURSE_ACCESS,
+  REVOKED_COURSE_ACCESS,
+} from '../courses/access/course-api-errors';
+
+export const MODULE_NOT_IN_COURSE = 'El módulo no pertenece a la versión del curso que tienes asignada';
+
+export const OPEN_MODULE_ERRORS: ErrorCauses = {
+  400: [INVALID_ROUTE_ID],
+  403: [
+    `${NO_COURSE_ACCESS}: no tienes el curso asignado`,
+    `${REVOKED_COURSE_ACCESS}: tuviste el curso, pero ya no estás en un equipo activo que lo tenga`,
+  ],
+  404: [MODULE_NOT_IN_COURSE],
+};
