@@ -13,15 +13,23 @@ describe('DashboardService', () => {
   };
 
   const dueAt = new Date('2026-10-20T23:59:00Z');
-  const onTime = { status: 'completed', completedAt: new Date('2026-10-19T12:00:00Z'), dueAt };
-  const late = { status: 'completed', completedAt: new Date('2026-10-21T12:00:00Z'), dueAt };
-  const unfinished = { status: 'in_progress', completedAt: null, dueAt };
-  const expired = { status: 'expired', completedAt: null, dueAt };
+  const outcome = (userId: string, status: string, completedAt: Date | null) => ({
+    userId,
+    courseVersionId: 'version-1',
+    status,
+    completedAt,
+    courseVersion: { courseId: 'course-1' },
+  });
+  const teamCourseRow = (memberIds: string[], date: Date | null = dueAt) => ({
+    courseVersionId: 'version-1',
+    dueAt: date,
+    courseVersion: { courseId: 'course-1' },
+    team: { members: memberIds.map((userId) => ({ userId })) },
+  });
 
-  function mockAssignments(dueAssignments: object[]) {
-    tenantPrisma.courseAssignment.findMany.mockImplementation((args: { distinct?: unknown }) =>
-      Promise.resolve(args.distinct ? [{ userId: 'a' }, { userId: 'b' }] : dueAssignments),
-    );
+  function mockSummaryData(assignments: object[], teamCourses: object[]) {
+    tenantPrisma.courseAssignment.findMany.mockResolvedValue(assignments);
+    tenantPrisma.teamCourse.findMany.mockResolvedValue(teamCourses);
   }
 
   beforeEach(async () => {
@@ -30,7 +38,7 @@ describe('DashboardService', () => {
       Promise.all(operations),
     );
     tenantPrisma.course.count.mockResolvedValueOnce(4).mockResolvedValueOnce(2);
-    mockAssignments([]);
+    mockSummaryData([], []);
     const moduleRef = await Test.createTestingModule({
       providers: [DashboardService, { provide: TENANT_PRISMA, useValue: tenantPrisma }],
     }).compile();
@@ -38,7 +46,19 @@ describe('DashboardService', () => {
   });
 
   describe('getSummary', () => {
+    const onTime = new Date('2026-10-19T12:00:00Z');
+    const late = new Date('2026-10-21T12:00:00Z');
+
     it('cuenta cursos activos, en preparación y personas únicas con asignaciones', async () => {
+      mockSummaryData(
+        [
+          outcome('ana', 'pending', null),
+          outcome('ana', 'completed', onTime),
+          outcome('bea', 'pending', null),
+        ],
+        [],
+      );
+
       await expect(service.getSummary()).resolves.toMatchObject({
         activeCourses: 4,
         draftCourses: 2,
@@ -50,17 +70,6 @@ describe('DashboardService', () => {
       expect(tenantPrisma.course.count).toHaveBeenCalledWith({
         where: { versions: { some: { status: 'draft' } } },
       });
-      expect(tenantPrisma.courseAssignment.findMany).toHaveBeenCalledWith({
-        distinct: ['userId'],
-        select: { userId: true },
-      });
-    });
-
-    it('evalúa el cumplimiento solo sobre asignaciones con plazo vencido', async () => {
-      await service.getSummary();
-      expect(tenantPrisma.courseAssignment.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { dueAt: { lt: expect.any(Date) } } }),
-      );
     });
 
     it('ejecuta las consultas en una transacción RepeatableRead', async () => {
@@ -70,25 +79,32 @@ describe('DashboardService', () => {
       });
     });
 
-    it('cuenta como cumplidas solo las completadas dentro del plazo', async () => {
-      mockAssignments([onTime, late, unfinished, expired]);
+    it('evalúa a cada persona contra el plazo efectivo de sus equipos activos', async () => {
+      mockSummaryData(
+        [
+          outcome('ana', 'completed', onTime),
+          outcome('bea', 'completed', late),
+          outcome('cata', 'in_progress', null),
+          outcome('dani', 'in_progress', null),
+        ],
+        [teamCourseRow(['ana', 'bea', 'cata', 'dani'])],
+      );
 
       await expect(service.getSummary()).resolves.toMatchObject({ compliancePercentage: 25 });
     });
 
-    it('redondea el porcentaje al entero más cercano', async () => {
-      mockAssignments([onTime, onTime, late]);
-
-      await expect(service.getSummary()).resolves.toMatchObject({ compliancePercentage: 67 });
-    });
-
-    it('cuenta como cumplida una asignación completada justo en el plazo', async () => {
-      mockAssignments([{ status: 'completed', completedAt: dueAt, dueAt }]);
+    it('no evalúa a quien tiene un plazo efectivo que aún no vence', async () => {
+      mockSummaryData(
+        [outcome('ana', 'completed', onTime), outcome('bea', 'in_progress', null)],
+        [teamCourseRow(['ana', 'bea']), teamCourseRow(['bea'], new Date(Date.now() + 86_400_000))],
+      );
 
       await expect(service.getSummary()).resolves.toMatchObject({ compliancePercentage: 100 });
     });
 
-    it('devuelve null si no hay asignaciones con plazo vencido', async () => {
+    it('devuelve null si nadie tiene un plazo efectivo vencido', async () => {
+      mockSummaryData([outcome('ana', 'pending', null)], [teamCourseRow(['ana'], null)]);
+
       await expect(service.getSummary()).resolves.toMatchObject({ compliancePercentage: null });
     });
   });

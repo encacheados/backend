@@ -1,3 +1,5 @@
+import { TeamCourseWindow } from '../assignments/assignment.types';
+
 export interface TeamRef {
   id: string;
   name: string;
@@ -19,4 +21,10 @@ export interface TeamDeparture {
   removal: MemberRemoval;
   team: TeamRef;
   members: Collaborator[];
+}
+
+export interface TeamWithDueCourses {
+  id: string;
+  name: string;
+  teamCourses: TeamCourseWindow[];
 }

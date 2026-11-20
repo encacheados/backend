@@ -1586,14 +1586,21 @@ Todas las rutas de esta sección **requieren token, `X-Workspace-Id` y ser `admi
 
 ### Regla de cumplimiento
 
-`compliancePercentage` se calcula igual en el resumen y en cada equipo:
+El plazo de un curso lo define cada equipo que lo tiene. `compliancePercentage` usa la misma regla en el resumen y en cada equipo, pero cambia contra qué plazo se evalúa a cada persona:
 
-- **Población:** asignaciones cuyo plazo (`dueAt`) ya pasó al momento de la consulta. Las asignaciones con plazo futuro o sin plazo no se consideran.
+| Endpoint | A quién evalúa | Contra qué plazo |
+|---|---|---|
+| Resumen | Cada asignación de una persona que es miembro activo de algún equipo con el curso | Su **plazo efectivo**: el más lejano entre esos equipos. Si alguno no tiene plazo, no se evalúa. |
+| Por equipo | Cada miembro actual del equipo que tiene el curso, por este u otro equipo | El **plazo del equipo**. |
+
+- **Población:** las evaluaciones cuyo plazo ya pasó al momento de la consulta. Los plazos futuros o sin plazo no se consideran.
 - **Cumplidas:** las completadas con fecha de término menor o igual al plazo. Completar después del plazo no cuenta como cumplimiento.
 - **Resultado:** cumplidas sobre población, multiplicado por 100 y redondeado al entero más cercano.
-- **Sin población:** si no hay asignaciones con plazo vencido, el valor es `null` («Sin datos»).
+- **Sin población:** si nadie tiene un plazo vencido, el valor es `null` («Sin datos»).
 
-El porcentaje global **no** es el promedio de los equipos: cada valor se calcula sobre su propia población de asignaciones.
+Por eso una persona en dos equipos puede cumplir en uno y no en el otro: si termina el día 23 y los plazos son el 20 y el 25, cumple con el segundo equipo pero no con el primero, y en el resumen cuenta como cumplida porque su plazo efectivo es el 25.
+
+El porcentaje global **no** es el promedio de los equipos: cada valor se calcula sobre su propia población.
 
 ### `GET /api/dashboard/summary`
 
@@ -1636,7 +1643,7 @@ Cumplimiento de plazos de cada equipo del workspace del header.
 |---|---|---|
 | `teamId` | string (UUID) | Id del equipo. |
 | `teamName` | string | Nombre del equipo. |
-| `compliancePercentage` | number \| null | Cumplimiento de plazos del equipo, de 0 a 100. `null` si el equipo no tiene asignaciones con plazo vencido. Ver [regla de cumplimiento](#regla-de-cumplimiento). |
+| `compliancePercentage` | number \| null | Cumplimiento de plazos del equipo, de 0 a 100. `null` si el equipo no tiene cursos con plazo vencido o ninguno de sus miembros los tiene. Ver [regla de cumplimiento](#regla-de-cumplimiento). |
 
 - **Equipos incluidos:** aparecen todos los equipos del workspace, aunque no tengan asignaciones. Si no hay equipos, devuelve `[]`.
 - **Orden:** la lista no tiene un orden garantizado; el frontend la ordena.

@@ -1425,6 +1425,7 @@ describe('Multi-tenant (e2e)', () => {
           teamId,
           courseVersionId,
           assignedBy: data.adminA,
+          assignedAt: new Date('2000-01-01T00:00:00.000Z'),
           dueAt: date,
         },
       });
@@ -1584,6 +1585,64 @@ describe('Multi-tenant (e2e)', () => {
       const { body } = await listDeadlines().expect(200);
 
       expect(body.events[0].assignmentCount).toBe(1);
+    });
+
+    describe('cumplimiento con los plazos de los equipos', () => {
+      const pastDue = '2020-06-15T12:00:00.000Z';
+      const onTime = new Date('2020-06-10T12:00:00.000Z');
+
+      const completeCourse = (userId: string, courseVersionId: string, completedAt: Date) =>
+        prisma.courseAssignment.updateMany({
+          where: { userId, courseVersionId },
+          data: { status: 'completed', completedAt },
+        });
+
+      const getAsAdmin = (path: string) =>
+        request(app.getHttpServer())
+          .get(path)
+          .set('Authorization', tokens.adminA)
+          .set('X-Workspace-Id', data.workspaceA)
+          .expect(200);
+
+      it('evalúa a los miembros actuales de cada equipo contra su propio plazo', async () => {
+        const course = await createCourse('Inducción');
+        const team = await createTeam('Plazos Cumplimiento');
+        const version = course.versions[0].id;
+        await giveCourse(version, team.id, pastDue);
+        const done = await addMemberWithCourse(team.id, version);
+        await addMemberWithCourse(team.id, version);
+        const left = await addMemberWithCourse(team.id, version);
+        await completeCourse(done, version, onTime);
+        await prisma.teamUser.updateMany({
+          where: { teamId: team.id, userId: left },
+          data: { leftAt: new Date() },
+        });
+
+        const { body } = await getAsAdmin('/api/dashboard/team-compliance');
+
+        expect(body).toContainEqual({
+          teamId: team.id,
+          teamName: 'Plazos Cumplimiento',
+          compliancePercentage: 50,
+        });
+      });
+
+      it('en el resumen no evalúa a quien otro equipo le da más plazo', async () => {
+        const course = await createCourse('Inducción');
+        const expired = await createTeam('Plazos Vencido');
+        const extended = await createTeam('Plazos Extendido');
+        const version = course.versions[0].id;
+        await giveCourse(version, expired.id, pastDue);
+        await giveCourse(version, extended.id);
+        const done = await addMemberWithCourse(expired.id, version);
+        const withExtension = await addMemberWithCourse(expired.id, version);
+        await joinTeam(extended.id, withExtension);
+        await completeCourse(done, version, onTime);
+
+        const { body } = await getAsAdmin('/api/dashboard/summary');
+
+        expect(body).toMatchObject({ enrolledPeople: 2, compliancePercentage: 100 });
+      });
     });
 
     it('no entrega plazos de otro workspace', async () => {

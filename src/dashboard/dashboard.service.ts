@@ -1,11 +1,32 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
 import { buildAssignmentKey } from '../assignments/assignment-keys';
-import { compliancePercentage } from '../assignments/compliance';
+import { AssignmentOutcome, TeamCourseWindow } from '../assignments/assignment.types';
+import { buildPersonDueAssignments, compliancePercentage } from '../assignments/compliance';
 import { Prisma, VersionStatus } from '../generated/prisma/client';
 import { DeadlinesQueryDto } from './dto/deadlines-query.dto';
 import { DeadlineEvent, DeadlineList, SummaryResponse } from './dashboard.response';
 import { DeadlineRange, TeamCourseDue } from './dashboard.types';
+
+const OUTCOME_SELECT = {
+  userId: true,
+  courseVersionId: true,
+  status: true,
+  completedAt: true,
+  courseVersion: { select: { courseId: true } },
+} satisfies Prisma.CourseAssignmentSelect;
+
+const TEAM_COURSE_WINDOW_SELECT = {
+  courseVersionId: true,
+  dueAt: true,
+  courseVersion: { select: { courseId: true } },
+  team: { select: { members: { where: { leftAt: null }, select: { userId: true } } } },
+} satisfies Prisma.TeamCourseSelect;
+
+type OutcomeRow = Prisma.CourseAssignmentGetPayload<{ select: typeof OUTCOME_SELECT }>;
+type TeamCourseWindowRow = Prisma.TeamCourseGetPayload<{
+  select: typeof TEAM_COURSE_WINDOW_SELECT;
+}>;
 
 @Injectable()
 export class DashboardService {
@@ -86,7 +107,7 @@ export class DashboardService {
   }
 
   async getSummary(): Promise<SummaryResponse> {
-    const [activeCourses, draftCourses, enrolledPeople, dueAssignments] =
+    const [activeCourses, draftCourses, assignments, teamCourses] =
       await this.tenantPrisma.$transaction(
         [
           this.tenantPrisma.course.count({
@@ -95,29 +116,52 @@ export class DashboardService {
           this.tenantPrisma.course.count({
             where: { versions: { some: { status: VersionStatus.draft } } },
           }),
-          this.tenantPrisma.courseAssignment.findMany({
-            distinct: ['userId'],
-            select: { userId: true },
-          }),
-          this.tenantPrisma.courseAssignment.findMany({
-            where: { dueAt: { lt: new Date() } },
-            select: { status: true, completedAt: true, dueAt: true },
-          }),
+          this.tenantPrisma.courseAssignment.findMany({ select: OUTCOME_SELECT }),
+          this.tenantPrisma.teamCourse.findMany({ select: TEAM_COURSE_WINDOW_SELECT }),
         ],
         { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
       );
 
+    const outcomes = assignments.map(toOutcome);
+    const dueAssignments = buildPersonDueAssignments(
+      outcomes,
+      teamCourses.map(toTeamCourseWindow),
+      new Date(),
+    );
     return {
       activeCourses,
       draftCourses,
-      enrolledPeople: enrolledPeople.length,
+      enrolledPeople: countPeople(outcomes),
       compliancePercentage: compliancePercentage(dueAssignments),
     };
   }
+
 }
 
 function hasDueAt<T extends { dueAt: Date | null }>(
   teamCourse: T,
 ): teamCourse is T & { dueAt: Date } {
   return teamCourse.dueAt !== null;
+}
+
+function toOutcome({ courseVersion, ...assignment }: OutcomeRow): AssignmentOutcome {
+  return { ...assignment, courseId: courseVersion.courseId };
+}
+
+function toTeamCourseWindow({
+  courseVersionId,
+  dueAt,
+  courseVersion,
+  team,
+}: TeamCourseWindowRow): TeamCourseWindow {
+  return {
+    courseId: courseVersion.courseId,
+    courseVersionId,
+    dueAt,
+    memberIds: team.members.map(({ userId }) => userId),
+  };
+}
+
+function countPeople(outcomes: AssignmentOutcome[]): number {
+  return new Set(outcomes.map(({ userId }) => userId)).size;
 }

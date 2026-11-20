@@ -1,3 +1,5 @@
+import { AssignmentStatus } from '../generated/prisma/client';
+
 export interface AssignmentRequest {
   workspaceId: string;
   authorId: string;
@@ -54,4 +56,19 @@ export interface AssignableTeamsSource {
 
 export interface AssignableTeamsContext extends AssignableTeamsSource {
   deadlines: Map<string, Date | null>;
+}
+
+export interface AssignmentOutcome {
+  userId: string;
+  courseId: string;
+  courseVersionId: string;
+  status: AssignmentStatus;
+  completedAt: Date | null;
+}
+
+export interface TeamCourseWindow {
+  courseId: string;
+  courseVersionId: string;
+  dueAt: Date | null;
+  memberIds: string[];
 }

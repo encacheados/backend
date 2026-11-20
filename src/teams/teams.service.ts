@@ -4,14 +4,21 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { compliancePercentage } from '../assignments/compliance';
+import { AssignmentOutcome } from '../assignments/assignment.types';
+import { buildTeamDueAssignments, compliancePercentage } from '../assignments/compliance';
 import { EntityType, Prisma, UserRole, UserStatus } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
 import { ListTeamsQueryDto } from './dto/list-teams-query.dto';
 import { RemoveMembersDto } from './dto/remove-members.dto';
 import { TeamComplianceResponse, TeamCreationResponse, TeamList } from './team.response';
-import { Collaborator, MemberRemoval, TeamDeparture, TeamRef } from './teams.types';
+import {
+  Collaborator,
+  MemberRemoval,
+  TeamDeparture,
+  TeamRef,
+  TeamWithDueCourses,
+} from './teams.types';
 
 @Injectable()
 export class TeamsService {
@@ -47,23 +54,71 @@ export class TeamsService {
   }
 
   async getCompliance(): Promise<TeamComplianceResponse[]> {
+    const teams = await this.findTeamsWithDueCourses(new Date());
+    const outcomes = await this.findMemberOutcomes(teams);
+    return teams.map((team) => this.buildTeamCompliance(team, outcomes));
+  }
+
+  private async findTeamsWithDueCourses(now: Date): Promise<TeamWithDueCourses[]> {
     const teams = await this.tenantPrisma.team.findMany({
       select: {
         id: true,
         name: true,
-        assignments: {
-          where: { dueAt: { lt: new Date() } },
-          select: { status: true, completedAt: true, dueAt: true },
+        members: { where: { leftAt: null }, select: { userId: true } },
+        courses: {
+          where: { dueAt: { lt: now } },
+          select: {
+            dueAt: true,
+            courseVersionId: true,
+            courseVersion: { select: { courseId: true } },
+          },
         },
       },
     });
-
-    return teams.map(({ id, name, assignments }) => ({
-      teamId: id,
-      teamName: name,
-      compliancePercentage: compliancePercentage(assignments),
+    return teams.map(({ id, name, members, courses }) => ({
+      id,
+      name,
+      teamCourses: courses.map(({ dueAt, courseVersionId, courseVersion }) => ({
+        courseId: courseVersion.courseId,
+        courseVersionId,
+        dueAt,
+        memberIds: members.map(({ userId }) => userId),
+      })),
     }));
   }
+
+  private async findMemberOutcomes(teams: TeamWithDueCourses[]): Promise<AssignmentOutcome[]> {
+    const teamCourses = teams.flatMap(({ teamCourses }) => teamCourses);
+    const assignments = await this.tenantPrisma.courseAssignment.findMany({
+      where: {
+        userId: { in: teamCourses.flatMap(({ memberIds }) => memberIds) },
+        courseVersion: { courseId: { in: teamCourses.map(({ courseId }) => courseId) } },
+      },
+      select: {
+        userId: true,
+        courseVersionId: true,
+        status: true,
+        completedAt: true,
+        courseVersion: { select: { courseId: true } },
+      },
+    });
+    return assignments.map(({ courseVersion, ...assignment }) => ({
+      ...assignment,
+      courseId: courseVersion.courseId,
+    }));
+  }
+
+  private buildTeamCompliance(
+    { id, name, teamCourses }: TeamWithDueCourses,
+    outcomes: AssignmentOutcome[],
+  ): TeamComplianceResponse {
+    return {
+      teamId: id,
+      teamName: name,
+      compliancePercentage: compliancePercentage(buildTeamDueAssignments(teamCourses, outcomes)),
+    };
+  }
+
 
   async createTeam(
     workspaceId: string,
