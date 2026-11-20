@@ -191,7 +191,7 @@ describe('Flujo de asignación de cursos (e2e)', () => {
         assignmentCount,
       })),
     ).toEqual([
-      { teamName: 'Soporte', dueAt: firstDueAt, assignmentCount: 1 },
+      { teamName: 'Soporte', dueAt: firstDueAt, assignmentCount: 2 },
       { teamName: 'Ventas', dueAt: firstDueAt, assignmentCount: 1 },
     ]);
   });

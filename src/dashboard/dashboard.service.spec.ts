@@ -9,6 +9,7 @@ describe('DashboardService', () => {
     $transaction: jest.fn(),
     course: { count: jest.fn() },
     courseAssignment: { findMany: jest.fn() },
+    teamCourse: { findMany: jest.fn() },
   };
 
   const dueAt = new Date('2026-10-20T23:59:00Z');
@@ -95,29 +96,38 @@ describe('DashboardService', () => {
   describe('getDeadlines', () => {
     const query = { from: '2026-11-01T00:00:00.000Z', to: '2026-12-01T00:00:00.000Z' };
     const induction = { id: 'course-1', title: 'Inducción' };
-    const sales = { id: 'team-1', name: 'Ventas' };
-    const assignment = (date: Date = dueAt, course = induction, team = sales) => ({
+    const teamCourse = (
+      members: string[],
+      date: Date = dueAt,
+      course = induction,
+      team = { id: 'team-1', name: 'Ventas' },
+    ) => ({
       dueAt: date,
-      team,
+      team: { ...team, members: members.map((userId) => ({ userId })) },
       courseVersion: { course },
     });
+    const assigned = (userId: string, courseId = induction.id) => ({
+      userId,
+      courseVersion: { courseId },
+    });
 
-    it('filtra por el rango con inicio incluido y fin excluido, sin las expiradas', async () => {
+    beforeEach(() => {
+      tenantPrisma.teamCourse.findMany.mockResolvedValue([]);
       tenantPrisma.courseAssignment.findMany.mockResolvedValue([]);
+    });
 
+    it('busca los cursos de equipo con plazo en el rango, sin incluir el fin', async () => {
       await expect(service.getDeadlines(query)).resolves.toEqual({ events: [] });
-      expect(tenantPrisma.courseAssignment.findMany).toHaveBeenCalledWith(
+      expect(tenantPrisma.teamCourse.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: {
-            dueAt: { gte: new Date(query.from), lt: new Date(query.to) },
-            status: { not: 'expired' },
-          },
+          where: { dueAt: { gte: new Date(query.from), lt: new Date(query.to) } },
         }),
       );
     });
 
-    it('agrupa las asignaciones del mismo curso, equipo y plazo', async () => {
-      tenantPrisma.courseAssignment.findMany.mockResolvedValue([assignment(), assignment()]);
+    it('entrega un evento por curso de equipo con sus miembros que tienen el curso', async () => {
+      tenantPrisma.teamCourse.findMany.mockResolvedValue([teamCourse(['ana', 'bea', 'cata'])]);
+      tenantPrisma.courseAssignment.findMany.mockResolvedValue([assigned('ana'), assigned('bea')]);
 
       await expect(service.getDeadlines(query)).resolves.toEqual({
         events: [
@@ -134,26 +144,54 @@ describe('DashboardService', () => {
       });
     });
 
-    it('separa los grupos por curso, por equipo y por plazo', async () => {
-      const laterDue = new Date('2026-11-25T23:59:00Z');
-      tenantPrisma.courseAssignment.findMany.mockResolvedValue([
-        assignment(),
-        assignment(dueAt, { id: 'course-2', title: 'Datos' }),
-        assignment(dueAt, induction, { id: 'team-2', name: 'Soporte' }),
-        assignment(laterDue),
+    it('busca las asignaciones de los miembros actuales para esos cursos', async () => {
+      tenantPrisma.teamCourse.findMany.mockResolvedValue([teamCourse(['ana', 'bea'])]);
+
+      await service.getDeadlines(query);
+
+      expect(tenantPrisma.teamCourse.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({
+            team: {
+              select: {
+                id: true,
+                name: true,
+                members: { where: { leftAt: null }, select: { userId: true } },
+              },
+            },
+          }),
+        }),
+      );
+      expect(tenantPrisma.courseAssignment.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            userId: { in: ['ana', 'bea'] },
+            courseVersion: { courseId: { in: ['course-1'] } },
+          },
+        }),
+      );
+    });
+
+    it('cuenta las asignaciones por curso, no por equipo', async () => {
+      const data = { id: 'course-2', title: 'Datos' };
+      tenantPrisma.teamCourse.findMany.mockResolvedValue([
+        teamCourse(['ana']),
+        teamCourse(['ana'], dueAt, data),
       ]);
+      tenantPrisma.courseAssignment.findMany.mockResolvedValue([assigned('ana', 'course-2')]);
 
       const { events } = await service.getDeadlines(query);
 
-      expect(events).toHaveLength(4);
-      expect(new Set(events.map(({ id }) => id)).size).toBe(4);
-      expect(events.every(({ assignmentCount }) => assignmentCount === 1)).toBe(true);
+      expect(events.map(({ courseId, assignmentCount }) => [courseId, assignmentCount])).toEqual([
+        ['course-1', 0],
+        ['course-2', 1],
+      ]);
     });
 
-    it('mantiene el orden de la consulta', async () => {
-      tenantPrisma.courseAssignment.findMany.mockResolvedValue([
-        assignment(new Date('2026-11-02T00:00:00Z')),
-        assignment(new Date('2026-11-03T00:00:00Z')),
+    it('mantiene el orden por plazo, curso y equipo de la consulta', async () => {
+      tenantPrisma.teamCourse.findMany.mockResolvedValue([
+        teamCourse([], new Date('2026-11-02T00:00:00Z')),
+        teamCourse([], new Date('2026-11-03T00:00:00Z')),
       ]);
 
       const { events } = await service.getDeadlines(query);
@@ -162,7 +200,7 @@ describe('DashboardService', () => {
         '2026-11-02T00:00:00.000Z',
         '2026-11-03T00:00:00.000Z',
       ]);
-      expect(tenantPrisma.courseAssignment.findMany).toHaveBeenCalledWith(
+      expect(tenantPrisma.teamCourse.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           orderBy: [
             { dueAt: 'asc' },
@@ -180,7 +218,7 @@ describe('DashboardService', () => {
       await expect(service.getDeadlines({ ...query, from })).rejects.toBeInstanceOf(
         BadRequestException,
       );
-      expect(tenantPrisma.courseAssignment.findMany).not.toHaveBeenCalled();
+      expect(tenantPrisma.teamCourse.findMany).not.toHaveBeenCalled();
     });
   });
 });

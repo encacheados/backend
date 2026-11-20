@@ -162,6 +162,7 @@ El backend publica el contrato en formato OpenAPI y una página de Swagger UI pa
 | `POST` | [`/api/teams`](#post-apiteams) | Token + workspace + admin |
 | `PATCH` | [`/api/teams/assign-members`](#patch-apiteamsassign-members) | Token + workspace + admin |
 | `PATCH` | [`/api/teams/remove-members`](#patch-apiteamsremove-members) | Token + workspace + admin |
+| `GET` | [`/api/assignments/assignable-teams`](#get-apiassignmentsassignable-teams) | Token + workspace + admin |
 | `POST` | [`/api/assignments`](#post-apiassignments) | Token + workspace + admin |
 | `GET` | [`/api/dashboard/summary`](#get-apidashboardsummary) | Token + workspace + admin |
 | `GET` | [`/api/dashboard/team-compliance`](#get-apidashboardteam-compliance) | Token + workspace + admin |
@@ -1459,6 +1460,45 @@ Retira miembros de un equipo. La membresía no se borra: queda registrada la fec
 
 ## Asignaciones
 
+### `GET /api/assignments/assignable-teams`
+
+Para la pantalla de asignar cursos: por cada curso con versión publicada, los equipos a los que se le puede asignar con [`POST /api/assignments`](#post-apiassignments). **Requiere token, `X-Workspace-Id` y ser `admin` activo del workspace.**
+
+Un equipo aparece en un curso si tiene al menos un colaborador activo y además:
+
+| Caso | Condición |
+|---|---|
+| El equipo no tiene el curso | Siempre, aunque sus colaboradores ya lo tengan por otro equipo. |
+| El equipo ya tiene el curso | Algún colaborador activo no tiene el curso (por ejemplo, se unió después) y el plazo del equipo es nulo o vence en 24 horas o más. |
+
+**Respuesta `200 OK`**: un objeto cuyas claves son los ids de los cursos publicados. Un curso sin equipos asignables aparece con una lista vacía.
+
+```json
+{
+  "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b": [
+    {
+      "teamId": "2b3c4d5e-6f70-4a1b-8c2d-3e4f5a6b7c8d",
+      "name": "Cuadrilla Sur",
+      "pendingMembersCount": 1,
+      "hasCourse": true,
+      "dueAt": "2026-12-01T16:36:15.771Z"
+    }
+  ]
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `teamId` | string (UUID) | Id del equipo. |
+| `name` | string | Nombre del equipo. |
+| `pendingMembersCount` | number | Colaboradores activos del equipo que no tienen el curso. Puede ser `0` si el equipo no tiene el curso pero todos lo tienen por otro equipo. |
+| `hasCourse` | boolean | `true` si el equipo ya tiene el curso: al asignar se completan los miembros que faltan y se usa su plazo. |
+| `dueAt` | string \| null | Plazo que ya tiene el equipo, en UTC. `null` si no tiene el curso o no tiene plazo. |
+
+Los equipos vienen ordenados por nombre.
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
 ### `POST /api/assignments`
 
 Asigna un curso a un equipo, sobre la versión publicada del curso, y crea el seguimiento de sus miembros. **Requiere token, `X-Workspace-Id` y ser `admin` activo del workspace.**
@@ -1604,7 +1644,7 @@ Cumplimiento de plazos de cada equipo del workspace del header.
 
 ### `GET /api/dashboard/deadlines`
 
-Lista los plazos de las asignaciones del workspace del header dentro de un rango de fechas. Cada evento agrupa las asignaciones que tienen el mismo curso, el mismo equipo y el mismo plazo exacto.
+Lista los plazos de los cursos asignados a equipos del workspace del header dentro de un rango de fechas. Cada evento es un curso de un equipo con su plazo.
 
 **Query**
 
@@ -1642,14 +1682,13 @@ GET /api/dashboard/deadlines?from=2026-11-01T03:00:00.000Z&to=2026-12-01T03:00:0
 | `events[].id` | string | Identificador del evento, estable mientras no cambien el curso, el equipo ni el plazo. Es opaco: sirve como clave, pero no se debe interpretar. |
 | `events[].courseId` | string (UUID) | Id del curso. |
 | `events[].courseName` | string | Título del curso. |
-| `events[].teamId` | string (UUID) | Id del equipo con que se hicieron las asignaciones. |
+| `events[].teamId` | string (UUID) | Id del equipo que tiene el curso. |
 | `events[].teamName` | string | Nombre del equipo. |
-| `events[].dueAt` | string | Plazo del evento, en UTC. |
-| `events[].assignmentCount` | number | Cantidad de asignaciones del evento. |
+| `events[].dueAt` | string | Plazo del equipo para el curso, en UTC. |
+| `events[].assignmentCount` | number | Miembros actuales del equipo que tienen el curso, por este u otro equipo. |
 
-- **Plazos distintos:** un mismo curso y equipo genera un evento por cada plazo distinto, comparado al milisegundo.
-- **Asignaciones consideradas:** las que están en `pending`, `in_progress` o `completed`, de cualquier versión del curso. Se excluyen las `expired` y las que no tienen plazo.
-- **Personas contadas:** `assignmentCount` no depende de la situación actual de cada persona, así que incluye a miembros inactivos y a quienes salieron del equipo.
+- **Cursos considerados:** los cursos asignados a un equipo con plazo dentro del rango. Los que no tienen plazo no aparecen.
+- **Personas contadas:** los miembros que siguen en el equipo y tienen el curso, en cualquier estado. Incluye a miembros inactivos del workspace y no cuenta a quienes salieron del equipo. Un equipo cuyos miembros no tienen el curso aparece con `assignmentCount: 0`.
 - **Orden:** por `dueAt` ascendente, luego por título del curso y luego por nombre del equipo. No hay paginación.
 - **Sin resultados:** devuelve `{ "events": [] }`.
 
