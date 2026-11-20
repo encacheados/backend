@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { issueCertificate } from '../certificates/certificate-issuer';
 import { AssignmentStatus, Prisma } from '../generated/prisma/client';
 import { CompletionProgress } from './progress.types';
 
@@ -23,6 +24,7 @@ export class CourseCompletionService {
     if (!this.meetsCompletionRule(progress)) return false;
 
     await this.markCompleted(tx, assignmentId);
+    await issueCertificate(tx, assignmentId);
     return true;
   }
 

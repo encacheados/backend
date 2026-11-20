@@ -1,6 +1,9 @@
 import { Test } from '@nestjs/testing';
+import { issueCertificate } from '../certificates/certificate-issuer';
 import { Prisma } from '../generated/prisma/client';
 import { CourseCompletionService } from './course-completion.service';
+
+jest.mock('../certificates/certificate-issuer');
 
 describe('CourseCompletionService', () => {
   let service: CourseCompletionService;
@@ -72,6 +75,25 @@ describe('CourseCompletionService', () => {
     });
   });
 
+  it('emite el certificado después de marcar el curso como completado', async () => {
+    tx.courseAssignment.findUniqueOrThrow.mockResolvedValue(progress({}));
+
+    await service.tryComplete(client, assignmentId);
+
+    expect(issueCertificate).toHaveBeenCalledWith(client, assignmentId);
+    expect(tx.courseAssignment.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      jest.mocked(issueCertificate).mock.invocationCallOrder[0],
+    );
+  });
+
+  it('no emite certificado si el curso no se completa', async () => {
+    tx.courseAssignment.findUniqueOrThrow.mockResolvedValue(progress({ completedModules: 1 }));
+
+    await service.tryComplete(client, assignmentId);
+
+    expect(issueCertificate).not.toHaveBeenCalled();
+  });
+
   it('completa un curso con preguntas si hay un intento aprobado', async () => {
     tx.courseAssignment.findUniqueOrThrow.mockResolvedValue(
       progress({ questions: 3, passedAttempts: 1 }),
@@ -111,5 +133,6 @@ describe('CourseCompletionService', () => {
 
     await expect(service.tryComplete(client, assignmentId)).resolves.toBe(true);
     expect(tx.courseAssignment.updateMany).not.toHaveBeenCalled();
+    expect(issueCertificate).not.toHaveBeenCalled();
   });
 });
