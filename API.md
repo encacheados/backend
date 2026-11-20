@@ -384,7 +384,7 @@ Incluye una asignación mientras la persona sea miembro activo de algún equipo 
 | `courseId` | string (UUID) | Id del curso. |
 | `courseVersionId` | string (UUID) | Id de la versión asignada. |
 | `title` | string | Título del curso. |
-| `status` | string | `pending`, `in_progress`, `completed` o `expired`. |
+| `status` | string | `pending`, `in_progress` o `completed`. |
 | `startedAt` | string \| null | Fecha de inicio en ISO 8601 (UTC). `null` si no ha empezado. |
 | `dueAt` | string \| null | Plazo efectivo en ISO 8601 (UTC): el más lejano entre los equipos activos que le dan el curso. `null` si alguno de esos equipos no tiene plazo. |
 | `progressPercentage` | number | Entero de 0 a 100: módulos completados sobre módulos de la versión. `0` si la versión no tiene módulos. |

@@ -170,12 +170,17 @@ Las claves foráneas son `ON DELETE RESTRICT` y varias son compuestas, así que 
 
 ```
 Organization → Workspace → User → UserWorkspace (membresía) → Team → TeamUser
-                                                            └─→ AuditEvent
+                                                            ├─→ AuditEvent
+Course → CourseVersion → TeamCourse (equipo + versión, con su plazo)
+                       └─→ CourseAssignment (seguimiento de cada persona)
 ```
 
 - Un `Team` pertenece a un `Workspace`.
 - Un `TeamUser` exige que el usuario sea miembro (`UserWorkspace`) del **mismo** workspace del equipo.
 - Un `AuditEvent` exige que su autor sea miembro del workspace donde ocurre.
+- Un `TeamCourse` registra que un equipo tiene una versión de un curso y su plazo (`dueAt`). La versión debe ser de un curso del mismo workspace del equipo.
+- Un `CourseAssignment` es el seguimiento individual (estado, avance, intentos). Hay uno por persona y curso, aunque la persona esté en varios equipos que lo tienen.
+- Un colaborador accede a un curso mientras sea miembro activo (`leftAt` vacío) de algún equipo con su `TeamCourse` y tenga su `CourseAssignment`. Salir de un equipo no borra el seguimiento: al volver, lo recupera.
 
 Hay dos formas de probarlo.
 
