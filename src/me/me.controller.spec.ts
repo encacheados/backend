@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { MemberAssignmentsService } from '../assignments/member-assignments.service';
 import { SKIP_TENANT_KEY } from '../common/tenant/skip-tenant.decorator';
 import { CoursesService } from '../courses/courses.service';
+import { MeMetricsService } from '../progress/me-metrics.service';
 import { UserRole } from '../generated/prisma/client';
 import { MeController } from './me.controller';
 import { WorkspacesService } from '../workspaces/workspaces.service';
@@ -12,6 +13,7 @@ describe('MeController', () => {
   const service = { listForUser: jest.fn() };
   const assignmentsService = { listForUser: jest.fn() };
   const coursesService = { listForMember: jest.fn() };
+  const metricsService = { summarizeForUser: jest.fn() };
 
   const user = {
     id: '3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70',
@@ -28,6 +30,7 @@ describe('MeController', () => {
         { provide: WorkspacesService, useValue: service },
         { provide: MemberAssignmentsService, useValue: assignmentsService },
         { provide: CoursesService, useValue: coursesService },
+        { provide: MeMetricsService, useValue: metricsService },
       ],
     }).compile();
     controller = moduleRef.get(MeController);
@@ -80,5 +83,16 @@ describe('MeController', () => {
     const reflector = new Reflector();
     expect(reflector.get(SKIP_TENANT_KEY, MeController)).toBeUndefined();
     expect(reflector.get(SKIP_TENANT_KEY, MeController.prototype.listAssignments)).toBeUndefined();
+  });
+
+  it('devuelve las métricas personales del usuario autenticado', async () => {
+    const metrics = {
+      summary: { assigned: 0, completed: 0, overdueIncomplete: 0, active: 0 },
+      courses: [],
+    };
+    metricsService.summarizeForUser.mockResolvedValue(metrics);
+
+    await expect(controller.getMetrics(user)).resolves.toBe(metrics);
+    expect(metricsService.summarizeForUser).toHaveBeenCalledWith(user.id);
   });
 });
