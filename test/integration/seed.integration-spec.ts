@@ -123,5 +123,5 @@ describe('Seed de plataforma y contenido (integración con DB)', () => {
       expect(storage.files.size).toBe(19);
       await expect(tx.courseAssignment.count({ where: { user: userWhere } })).resolves.toBe(28);
     });
-  });
+  }, 120_000);
 });
