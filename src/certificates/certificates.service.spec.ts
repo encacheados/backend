@@ -1,12 +1,17 @@
+import { NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { TENANT_PRISMA } from '../prisma/tenant-prisma';
+import { renderCertificatePdf } from './certificate-pdf.renderer';
 import { CertificatesService } from './certificates.service';
+
+jest.mock('./certificate-pdf.renderer');
 
 describe('CertificatesService', () => {
   let service: CertificatesService;
   const tenantPrisma = {
     $transaction: jest.fn(),
-    certificate: { findMany: jest.fn(), count: jest.fn() },
+    certificate: { findMany: jest.fn(), count: jest.fn(), findFirst: jest.fn() },
+    workspace: { findUniqueOrThrow: jest.fn() },
   };
 
   const userId = '3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70';
@@ -48,5 +53,64 @@ describe('CertificatesService', () => {
     });
     expect(tenantPrisma.certificate.count).toHaveBeenCalledWith({ where: { userId } });
     expect(tenantPrisma.$transaction).toHaveBeenCalledWith(['findMany', 'count']);
+  });
+
+  describe('downloadForUser', () => {
+    const certificateId = row.id;
+    const certificate = {
+      id: certificateId,
+      workspaceId: 'ws-1',
+      holderName: 'Ana Pérez',
+      courseTitle: 'Inducción a Seguridad',
+      issuedAt: row.issuedAt,
+    };
+    const pdf = Buffer.from('%PDF-1.3');
+
+    beforeEach(() => {
+      tenantPrisma.certificate.findFirst.mockResolvedValue(certificate);
+      tenantPrisma.workspace.findUniqueOrThrow.mockResolvedValue({ name: 'Operaciones' });
+      jest.mocked(renderCertificatePdf).mockResolvedValue(pdf);
+    });
+
+    it('busca el certificado por id y por usuario', async () => {
+      await service.downloadForUser(userId, certificateId);
+
+      expect(tenantPrisma.certificate.findFirst).toHaveBeenCalledWith({
+        where: { id: certificateId, userId },
+        select: { id: true, workspaceId: true, holderName: true, courseTitle: true, issuedAt: true },
+      });
+    });
+
+    it('genera el PDF con los datos copiados al emitir y el nombre del workspace', async () => {
+      await service.downloadForUser(userId, certificateId);
+
+      expect(tenantPrisma.workspace.findUniqueOrThrow).toHaveBeenCalledWith({
+        where: { id: 'ws-1' },
+        select: { name: true },
+      });
+      expect(renderCertificatePdf).toHaveBeenCalledWith({
+        certificateId,
+        holderName: 'Ana Pérez',
+        courseTitle: 'Inducción a Seguridad',
+        workspaceName: 'Operaciones',
+        issuedAt: row.issuedAt,
+      });
+    });
+
+    it('devuelve el PDF con un nombre de archivo seguro', async () => {
+      await expect(service.downloadForUser(userId, certificateId)).resolves.toEqual({
+        fileName: 'induccion-a-seguridad.pdf',
+        content: pdf,
+      });
+    });
+
+    it('responde 404 si el certificado no existe o es de otra persona', async () => {
+      tenantPrisma.certificate.findFirst.mockResolvedValue(null);
+
+      await expect(service.downloadForUser(userId, certificateId)).rejects.toBeInstanceOf(
+        NotFoundException,
+      );
+      expect(renderCertificatePdf).not.toHaveBeenCalled();
+    });
   });
 });

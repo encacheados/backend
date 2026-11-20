@@ -11,3 +11,8 @@ export interface TextStyle {
   size: number;
   maxLines?: number;
 }
+
+export interface CertificateFile {
+  fileName: string;
+  content: Buffer;
+}
