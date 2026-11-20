@@ -1,4 +1,4 @@
-import { Prisma } from '../../generated/prisma/client';
+import { Prisma } from '../generated/prisma/client';
 
 export function buildActiveMemberTeamWhere(userId: string): Prisma.TeamWhereInput {
   return { members: { some: { userId, leftAt: null } } };

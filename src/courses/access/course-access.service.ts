@@ -2,7 +2,7 @@ import { ConflictException, ForbiddenException, Injectable, NotFoundException } 
 import { Prisma, UserRole, VersionStatus } from '../../generated/prisma/client';
 import { InjectTenantPrisma, TenantPrismaClient } from '../../prisma/tenant-prisma';
 import { effectiveStatus } from './course-status';
-import { buildTeamAccessWhere } from './team-access';
+import { buildTeamAccessWhere } from '../../team-courses/team-access';
 
 const VERSION_SELECT = {
   id: true,
