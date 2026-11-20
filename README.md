@@ -183,6 +183,7 @@ Course → CourseVersion → TeamCourse (equipo + versión, con su plazo)
 - Un colaborador accede a un curso mientras sea miembro activo (`leftAt` vacío) de algún equipo con su `TeamCourse` y tenga su `CourseAssignment`. Salir de un equipo no borra el seguimiento: al volver, lo recupera.
 - El estado de cada asignación (`active`, `overdue_read_only`, `revoked`) y los contadores de métricas salen de `src/assignments/assignment-state.ts`. Úsalo en vez de repetir la regla; la tabla está en [API.md](API.md#modelos-compartidos).
 - Una asignación se completa solo con `CourseCompletionService.tryComplete(tx, assignmentId)` (`src/progress/course-completion.service.ts`, exportado por `ProgressModule`). Llámalo dentro de la transacción que cambia el avance, con el `tx` de `tenantPrisma.$transaction`, después de completar un módulo o de guardar un intento aprobado. No revisa el acceso (quien llama ya lo hizo), no hace nada si la asignación ya estaba completada y devuelve `true` si queda completada. La regla está en [API.md](API.md#avance-del-colaborador).
+- Al completar una asignación, `tryComplete` emite su certificado con `issueCertificate(tx, assignmentId)` (`src/certificates/certificate-issuer.ts`) en la misma transacción. Usa `createMany` con `skipDuplicates`, porque un `create` que choca con el `@unique` de `assignmentId` aborta la transacción en Postgres. Los certificados anteriores a la tabla se crearon con el backfill de la migración `add_certificates`. Ver [API.md](API.md#certificados).
 
 Hay dos formas de probarlo.
 

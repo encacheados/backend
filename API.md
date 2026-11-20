@@ -165,6 +165,9 @@ El backend publica el contrato en formato OpenAPI y una página de Swagger UI pa
 | `GET` | [`/api/me/metrics`](#get-apimemetrics) | Token + workspace |
 | `POST` | [`/api/me/courses/{courseId}/modules/{moduleId}/open`](#post-apimecoursescourseidmodulesmoduleidopen) | Token + workspace + colaborador asignado |
 | `POST` | [`/api/me/courses/{courseId}/modules/{moduleId}/complete`](#post-apimecoursescourseidmodulesmoduleidcomplete) | Token + workspace + colaborador asignado |
+| `GET` | [`/api/me/certificates`](#get-apimecertificates) | Token + workspace |
+| `GET` | [`/api/me/certificates/{certificateId}/download`](#get-apimecertificatescertificateiddownload) | Token + workspace |
+| `POST` | [`/api/me/certificates/download`](#post-apimecertificatesdownload) | Token + workspace |
 | `GET` | [`/api/workspaces/context`](#get-apiworkspacescontext) | Token + workspace |
 | `GET` | [`/api/workspaces/members`](#get-apiworkspacesmembers) | Token + workspace + admin |
 | `GET` | [`/api/workspaces/members/lookup`](#get-apiworkspacesmemberslookup) | Token + workspace + admin |
@@ -597,6 +600,7 @@ Marca un módulo como completado y revisa si el curso quedó completado.
 - Guarda la fecha de término del módulo. Si ya estaba completado, la conserva.
 - Si la asignación estaba `pending`, pasa a `in_progress`.
 - Aplica la [regla de completado](#avance-del-colaborador).
+- Si el curso queda completado, emite su [certificado](#certificados) en la misma transacción.
 
 **Respuesta `200 OK`**
 
@@ -616,6 +620,123 @@ Marca un módulo como completado y revisa si el curso quedó completado.
 | `403` | `El plazo del curso venció; solo puedes revisar el material` | La asignación venció sin completarse. |
 
 También aplican los [errores de la sección](#avance-del-colaborador).
+
+---
+
+## Certificados
+
+Cada asignación completada tiene un certificado. Se emite al completar el curso, aunque se haya completado después del plazo, y no cambia después:
+
+- `issuedAt` es la fecha en que se completó la asignación.
+- `courseTitle` y el nombre de la persona se copian al emitir. Si después se renombra el curso o la persona, el certificado conserva los datos originales.
+- El PDF no se guarda: se genera en cada descarga con esos datos, el nombre actual del workspace, la fecha en hora de Chile y el id del certificado.
+
+Las tres rutas muestran solo los certificados del usuario autenticado en el workspace del header. Un colaborador revocado sigue viendo y descargando los suyos. Un miembro desactivado no puede entrar al workspace, así que no ve ninguno.
+
+**Nombre de archivo (`fileName`):** el título del curso sin tildes, en minúsculas, solo con letras `a-z`, números y guiones, con hasta 80 caracteres y la extensión `.pdf`. Si no queda ningún carácter válido, es `certificado.pdf`. Por ejemplo, `Inducción a Seguridad` queda como `induccion-a-seguridad.pdf`.
+
+### `GET /api/me/certificates`
+
+Lista los certificados del usuario, de forma paginada. **Requiere token y `X-Workspace-Id`.**
+
+**Query**
+
+| Parámetro | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `skip` | number | No | Entero mayor o igual a 0. Por defecto `0`. |
+| `take` | number | No | Entero entre 1 y 100. Por defecto `20`. |
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "certificates": [
+    {
+      "id": "6f1c2a4e-1b2c-4d5e-8f90-123456789abc",
+      "courseId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+      "courseTitle": "Inducción a Seguridad",
+      "issuedAt": "2026-10-25T12:00:00.000Z",
+      "fileName": "induccion-a-seguridad.pdf"
+    }
+  ],
+  "total": 1
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `certificates[].id` | string (UUID) | Id del certificado. Se usa para descargarlo. |
+| `certificates[].courseId` | string (UUID) | Id del curso. |
+| `certificates[].courseTitle` | string | Título del curso al emitir el certificado. |
+| `certificates[].issuedAt` | string | Fecha de emisión en ISO 8601 (UTC). |
+| `certificates[].fileName` | string | [Nombre del archivo](#certificados) al descargarlo. |
+| `total` | number | Cantidad de certificados del usuario, sin considerar `skip` ni `take`. |
+
+La lista viene ordenada del más reciente al más antiguo. Si el usuario no tiene certificados, devuelve `{ "certificates": [], "total": 0 }`.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["skip must not be less than 0", ...]` | `skip` no es un entero mayor o igual a 0. |
+| `400` | `["take must not be greater than 100", ...]` | `take` no es un entero entre 1 y 100. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+### `GET /api/me/certificates/{certificateId}/download`
+
+Descarga un certificado en PDF. **Requiere token y `X-Workspace-Id`.**
+
+**Respuesta `200 OK`**: el PDF, con estos headers:
+
+```
+Content-Type: application/pdf
+Content-Disposition: attachment; filename*=UTF-8''induccion-a-seguridad.pdf
+```
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Validation failed (uuid is expected)` | `certificateId` no es un UUID. |
+| `404` | `Certificado no encontrado` | El certificado no existe, es de otra persona o es de otro workspace. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+### `POST /api/me/certificates/download`
+
+Descarga varios certificados en un ZIP, con un PDF por certificado. **Requiere token y `X-Workspace-Id`.**
+
+**Body**
+
+```json
+{ "certificateIds": ["6f1c2a4e-1b2c-4d5e-8f90-123456789abc"] }
+```
+
+| Campo | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `certificateIds` | string[] | Sí | Entre 1 y 50 UUID, sin repetir. |
+
+**Respuesta `200 OK`**: el ZIP, con estos headers:
+
+```
+Content-Type: application/zip
+Content-Disposition: attachment; filename*=UTF-8''certificados.zip
+```
+
+Cada PDF lleva su [nombre de archivo](#certificados). Si dos certificados tienen el mismo nombre, se numeran: `induccion.pdf`, `induccion-2.pdf`.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["certificateIds should not be empty"]` | La lista está vacía. |
+| `400` | `["certificateIds must contain no more than 50 elements"]` | Hay más de 50 ids. |
+| `400` | `["All certificateIds's elements must be unique"]` | Hay ids repetidos. |
+| `400` | `["each value in certificateIds must be a UUID"]` | Algún id no es un UUID. |
+| `404` | `Certificado no encontrado` | Alguno no existe, es de otra persona o es de otro workspace. No se descarga ninguno. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 
 ---
 
