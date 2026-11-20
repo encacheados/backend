@@ -1,20 +1,56 @@
-import { hasMinimumNotice } from './due-dates';
+import { hasMinimumNotice, isPastDue, resolveEffectiveDueAt } from './due-dates';
 
-describe('hasMinimumNotice', () => {
+describe('due-dates', () => {
   const now = new Date('2026-11-20T12:00:00Z');
   const hoursFromNow = (hours: number) => new Date(now.getTime() + hours * 3_600_000);
 
-  it('acepta un plazo vacío', () => {
-    expect(hasMinimumNotice(null, now)).toBe(true);
+  describe('hasMinimumNotice', () => {
+    it('acepta un plazo vacío', () => {
+      expect(hasMinimumNotice(null, now)).toBe(true);
+    });
+
+    it('acepta un plazo a 24 horas o más', () => {
+      expect(hasMinimumNotice(hoursFromNow(24), now)).toBe(true);
+      expect(hasMinimumNotice(hoursFromNow(72), now)).toBe(true);
+    });
+
+    it('rechaza un plazo a menos de 24 horas o ya vencido', () => {
+      expect(hasMinimumNotice(hoursFromNow(23.9), now)).toBe(false);
+      expect(hasMinimumNotice(hoursFromNow(-1), now)).toBe(false);
+    });
   });
 
-  it('acepta un plazo a 24 horas o más', () => {
-    expect(hasMinimumNotice(hoursFromNow(24), now)).toBe(true);
-    expect(hasMinimumNotice(hoursFromNow(72), now)).toBe(true);
+  describe('resolveEffectiveDueAt', () => {
+    const teamA = new Date('2027-09-15T12:00:00Z');
+    const teamB = new Date('2027-10-19T12:00:00Z');
+
+    it('usa el plazo más lejano entre los equipos', () => {
+      expect(resolveEffectiveDueAt([teamA, teamB])).toEqual(teamB);
+      expect(resolveEffectiveDueAt([teamB, teamA])).toEqual(teamB);
+    });
+
+    it('vuelve al plazo del equipo que queda si sale del otro', () => {
+      expect(resolveEffectiveDueAt([teamA])).toEqual(teamA);
+    });
+
+    it('queda sin plazo si algún equipo no tiene plazo', () => {
+      expect(resolveEffectiveDueAt([teamA, null])).toBeNull();
+    });
+
+    it('queda sin plazo si no hay equipos', () => {
+      expect(resolveEffectiveDueAt([])).toBeNull();
+    });
   });
 
-  it('rechaza un plazo a menos de 24 horas o ya vencido', () => {
-    expect(hasMinimumNotice(hoursFromNow(23.9), now)).toBe(false);
-    expect(hasMinimumNotice(hoursFromNow(-1), now)).toBe(false);
+  describe('isPastDue', () => {
+    it('un plazo ya cumplido está vencido', () => {
+      expect(isPastDue(hoursFromNow(-1), now)).toBe(true);
+      expect(isPastDue(now, now)).toBe(true);
+    });
+
+    it('un plazo futuro o vacío no está vencido', () => {
+      expect(isPastDue(hoursFromNow(1), now)).toBe(false);
+      expect(isPastDue(null, now)).toBe(false);
+    });
   });
 });

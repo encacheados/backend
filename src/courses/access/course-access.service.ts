@@ -2,6 +2,7 @@ import { ConflictException, ForbiddenException, Injectable, NotFoundException } 
 import { Prisma, UserRole, VersionStatus } from '../../generated/prisma/client';
 import { InjectTenantPrisma, TenantPrismaClient } from '../../prisma/tenant-prisma';
 import { effectiveStatus } from './course-status';
+import { buildTeamAccessWhere } from './team-access';
 
 const VERSION_SELECT = {
   id: true,
@@ -25,12 +26,6 @@ const COURSE_SELECT = {
 type CourseWithVersions = Prisma.CourseGetPayload<{ select: typeof COURSE_SELECT }>;
 
 export const NO_DRAFT_MESSAGE = 'El curso ya está publicado y no se puede editar';
-
-export function buildTeamAccessWhere(userId: string): Prisma.CourseVersionWhereInput {
-  return {
-    teamCourses: { some: { team: { members: { some: { userId, leftAt: null } } } } },
-  };
-}
 
 export interface ReadableCourse {
   course: {
