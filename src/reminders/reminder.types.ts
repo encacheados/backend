@@ -1,0 +1,37 @@
+import { AssignmentFactsRow } from '../assignments/assignment-facts';
+import { ReminderKind, UserStatus } from '../generated/prisma/client';
+import { MailMessage } from '../mail/mail.service';
+
+export interface ReminderRunResult {
+  sent: number;
+  skipped: number;
+  failed: number;
+}
+
+export type SendOutcome = keyof ReminderRunResult;
+
+export interface Recipient {
+  userId: string;
+  status: UserStatus;
+  user: { name: string; email: string };
+}
+
+export interface ReminderCandidate {
+  workspace: { id: string; name: string };
+  recipient: Recipient;
+  assignment: AssignmentFactsRow;
+}
+
+export interface PendingReminder extends ReminderCandidate {
+  kind: ReminderKind;
+  dueAt: Date;
+}
+
+export interface ReminderMailData {
+  name: string;
+  courseTitle: string;
+  dueAt: Date;
+  workspaceName: string;
+}
+
+export type ReminderMail = Omit<MailMessage, 'to'>;
