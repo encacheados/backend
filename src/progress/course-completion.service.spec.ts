@@ -1,0 +1,115 @@
+import { Test } from '@nestjs/testing';
+import { Prisma } from '../generated/prisma/client';
+import { CourseCompletionService } from './course-completion.service';
+
+describe('CourseCompletionService', () => {
+  let service: CourseCompletionService;
+  const tx = {
+    courseAssignment: { findUniqueOrThrow: jest.fn(), updateMany: jest.fn() },
+  };
+  const client = tx as unknown as Prisma.TransactionClient;
+
+  const assignmentId = BigInt(7);
+  const now = new Date('2026-10-25T12:00:00Z');
+
+  function progress({
+    status = 'in_progress',
+    completedModules = 2,
+    totalModules = 2,
+    questions = 0,
+    passedAttempts = 0,
+  }) {
+    return {
+      status,
+      _count: { moduleProgress: completedModules, attempts: passedAttempts },
+      courseVersion: { _count: { modules: totalModules, questions } },
+    };
+  }
+
+  beforeAll(() => {
+    jest.useFakeTimers({ now, doNotFake: ['nextTick', 'setImmediate'] });
+  });
+
+  afterAll(() => {
+    jest.useRealTimers();
+  });
+
+  beforeEach(async () => {
+    jest.resetAllMocks();
+    const moduleRef = await Test.createTestingModule({
+      providers: [CourseCompletionService],
+    }).compile();
+    service = moduleRef.get(CourseCompletionService);
+  });
+
+  it('cuenta los módulos completados y los intentos aprobados de la asignación', async () => {
+    tx.courseAssignment.findUniqueOrThrow.mockResolvedValue(progress({}));
+
+    await service.tryComplete(client, assignmentId);
+
+    expect(tx.courseAssignment.findUniqueOrThrow).toHaveBeenCalledWith({
+      where: { id: assignmentId },
+      select: {
+        status: true,
+        _count: {
+          select: {
+            moduleProgress: { where: { completedAt: { not: null } } },
+            attempts: { where: { passed: true } },
+          },
+        },
+        courseVersion: { select: { _count: { select: { modules: true, questions: true } } } },
+      },
+    });
+  });
+
+  it('completa un curso sin preguntas cuando todos los módulos están completados', async () => {
+    tx.courseAssignment.findUniqueOrThrow.mockResolvedValue(progress({}));
+
+    await expect(service.tryComplete(client, assignmentId)).resolves.toBe(true);
+    expect(tx.courseAssignment.updateMany).toHaveBeenCalledWith({
+      where: { id: assignmentId, status: { not: 'completed' } },
+      data: { status: 'completed', completedAt: now },
+    });
+  });
+
+  it('completa un curso con preguntas si hay un intento aprobado', async () => {
+    tx.courseAssignment.findUniqueOrThrow.mockResolvedValue(
+      progress({ questions: 3, passedAttempts: 1 }),
+    );
+
+    await expect(service.tryComplete(client, assignmentId)).resolves.toBe(true);
+    expect(tx.courseAssignment.updateMany).toHaveBeenCalled();
+  });
+
+  it('no completa un curso con preguntas sin intento aprobado', async () => {
+    tx.courseAssignment.findUniqueOrThrow.mockResolvedValue(progress({ questions: 3 }));
+
+    await expect(service.tryComplete(client, assignmentId)).resolves.toBe(false);
+    expect(tx.courseAssignment.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('no completa si falta algún módulo, aunque la evaluación esté aprobada', async () => {
+    tx.courseAssignment.findUniqueOrThrow.mockResolvedValue(
+      progress({ completedModules: 1, questions: 3, passedAttempts: 1 }),
+    );
+
+    await expect(service.tryComplete(client, assignmentId)).resolves.toBe(false);
+    expect(tx.courseAssignment.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('no completa un curso sin módulos', async () => {
+    tx.courseAssignment.findUniqueOrThrow.mockResolvedValue(
+      progress({ completedModules: 0, totalModules: 0 }),
+    );
+
+    await expect(service.tryComplete(client, assignmentId)).resolves.toBe(false);
+    expect(tx.courseAssignment.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('es idempotente: si ya estaba completado devuelve true sin escribir', async () => {
+    tx.courseAssignment.findUniqueOrThrow.mockResolvedValue(progress({ status: 'completed' }));
+
+    await expect(service.tryComplete(client, assignmentId)).resolves.toBe(true);
+    expect(tx.courseAssignment.updateMany).not.toHaveBeenCalled();
+  });
+});
