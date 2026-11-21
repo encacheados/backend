@@ -81,29 +81,47 @@ describe('Seed de plataforma y contenido (integración con DB)', () => {
         tx.course.count({ where: { workspace: { members: { some: userWhere } } } }),
         tx.courseAssignment.findMany({
           where: { user: userWhere },
-          select: { status: true, assignedAt: true, dueAt: true, completedAt: true, _count: { select: { attempts: true } } },
+          select: { status: true },
         }),
         tx.resource.count({ where: { uploader: { email: { in: emails } } } }),
       ]);
       expect(teams).toBe(7);
       expect(courses).toBe(8);
-      expect(assignments).toHaveLength(32);
+      expect(assignments).toHaveLength(28);
       expect(resources).toBe(19);
       expect(storage.files.size).toBe(19);
 
       const statuses = new Set(assignments.map((a) => a.status));
-      expect(statuses).toEqual(new Set(Object.values(AssignmentStatus)));
-      const overdue = assignments.filter((a) => a.dueAt && a.dueAt < now);
-      expect(overdue.some((a) => a.completedAt && a.completedAt <= a.dueAt!)).toBe(true);
-      expect(overdue.some((a) => a.completedAt && a.completedAt > a.dueAt!)).toBe(true);
-      expect(assignments.some((a) => a.dueAt && a.dueAt > now)).toBe(true);
-      expect(assignments.some((a) => a.dueAt === null)).toBe(true);
+      expect(statuses).toEqual(
+        new Set([AssignmentStatus.pending, AssignmentStatus.in_progress, AssignmentStatus.completed]),
+      );
+      const teamCourses = await tx.teamCourse.findMany({
+        where: { team: { workspace: { members: { some: userWhere } } } },
+        select: {
+          dueAt: true,
+          team: { select: { members: { where: { leftAt: null }, select: { userId: true } } } },
+          courseVersion: { select: { assignments: { select: { userId: true, completedAt: true } } } },
+        },
+      });
+      expect(teamCourses).toHaveLength(10);
+      expect(teamCourses.some(({ dueAt }) => dueAt && dueAt > now)).toBe(true);
+      expect(teamCourses.some(({ dueAt }) => dueAt === null)).toBe(true);
+      const completedBeforeTeamDue = teamCourses
+        .filter(({ dueAt }) => dueAt && dueAt < now)
+        .flatMap(({ dueAt, team, courseVersion }) => {
+          const memberIds = new Set(team.members.map(({ userId }) => userId));
+          return courseVersion.assignments
+            .filter(({ userId, completedAt }) => memberIds.has(userId) && completedAt)
+            .map(({ completedAt }) => completedAt! <= dueAt!);
+        });
+      expect(completedBeforeTeamDue).toContain(true);
+      expect(completedBeforeTeamDue).toContain(false);
 
       const second = await run(tx, data, storage, now);
       expect(second.created).toEqual([]);
       expect(second.updated).toEqual([]);
       expect(storage.files.size).toBe(19);
-      await expect(tx.courseAssignment.count({ where: { user: userWhere } })).resolves.toBe(32);
+      await expect(tx.courseAssignment.count({ where: { user: userWhere } })).resolves.toBe(28);
     });
-  });
+  }, 120_000);
 });

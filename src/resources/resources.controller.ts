@@ -13,11 +13,11 @@ import { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { ApiWorkspace, ApiWorkspaceErrors } from '../common/swagger/api-workspace.decorator';
 import { CurrentWorkspace } from '../common/tenant/current-workspace.decorator';
-import { CourseEditorGuard } from '../courses/course-editor.guard';
+import { CourseEditorGuard } from '../courses/access/course-editor.guard';
 import { CreateResourceDto } from './dto/create-resource.dto';
 import { FileResponse, UploadRequestResponse } from './resource.response';
 import { ResourcesService } from './resources.service';
-import { INVALID_ROUTE_ID, NOT_EDITOR } from '../courses/course-api-errors';
+import { INVALID_ROUTE_ID, NOT_EDITOR } from '../courses/access/course-api-errors';
 
 @ApiTags('resources')
 @ApiWorkspace()

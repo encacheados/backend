@@ -5,38 +5,23 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
-  AssignmentStatus,
   EntityType,
   Prisma,
-  UserRole,
-  UserStatus,
   VersionStatus,
 } from '../generated/prisma/client';
+import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
+import { buildActiveCollaboratorWhere } from '../teams/team-members';
 import { CreateAssignmentDto } from './dto/create-assignment.dto';
-import { AssignmentCreationResponse, AssignmentsResponse } from './assignment.response';
-
-const COURSE_ASSIGNMENT_SELECT = {
-  id: true,
-  status: true,
-  startedAt: true,
-  dueAt: true,
-  _count: {
-    select: { moduleProgress: { where: { completedAt: { not: null } } } },
-  },
-  courseVersion: {
-    select: {
-      id: true,
-      course: {
-        select: {
-          id: true,
-          title: true
-        }
-      },
-      _count: {select: {modules: true}}
-    }
-  },
-} satisfies Prisma.CourseAssignmentSelect;
+import { AssignmentCreationResponse } from './assignment.response';
+import {
+  AssignmentPlan,
+  AssignmentRequest,
+  AssignmentTarget,
+  TeamCourseDue,
+  TeamRoster,
+} from './assignment.types';
+import { MIN_DUE_NOTICE_HOURS, hasMinimumNotice } from './due-dates';
 
 @Injectable()
 export class AssignmentsService {
@@ -45,120 +30,244 @@ export class AssignmentsService {
   async assignToTeam(
     workspaceId: string,
     authorId: string,
-    { courseId, teamId, dueAt: dueAtInput }: CreateAssignmentDto,
+    { courseId, teamId, dueAt }: CreateAssignmentDto,
   ): Promise<AssignmentCreationResponse> {
+    const request: AssignmentRequest = {
+      workspaceId,
+      authorId,
+      courseId,
+      teamId,
+      requestedDueAt: this.parseDueAt(dueAt),
+    };
+    return this.handleConcurrentAssignment(() =>
+      this.tenantPrisma.$transaction((tx) => this.assignInTransaction(tx, request)),
+    );
+  }
+
+  private parseDueAt(dueAtInput: string | undefined): Date | null {
     const dueAt = dueAtInput ? new Date(dueAtInput) : null;
-    if (dueAt && dueAt <= new Date()) {
-      throw new BadRequestException('El plazo debe ser una fecha futura');
+    if (!hasMinimumNotice(dueAt)) {
+      throw new BadRequestException(
+        `El plazo debe estar al menos ${MIN_DUE_NOTICE_HOURS} horas en el futuro`,
+      );
     }
+    return dueAt;
+  }
 
-    return this.tenantPrisma.$transaction(async (tx) => {
-      const course = await tx.course.findUnique({
-        where: { id: courseId },
-        select: {
-          title: true,
-          versions: { where: { status: VersionStatus.published }, select: { id: true } },
-        },
-      });
-      if (!course) {
-        throw new NotFoundException(`No existe un curso con id ${courseId}`);
+  private async handleConcurrentAssignment<T>(operation: () => Promise<T>): Promise<T> {
+    try {
+      return await operation();
+    } catch (error) {
+      if (isPrismaError(error, PrismaErrorCode.UniqueConstraint)) {
+        throw new ConflictException('Otra solicitud asignó el curso al equipo al mismo tiempo');
       }
-      const [publishedVersion] = course.versions;
-      if (!publishedVersion) {
-        throw new ConflictException('El curso no tiene una versión publicada');
-      }
+      throw error;
+    }
+  }
 
-      const team = await tx.team.findUnique({
-        where: { id: teamId },
-        select: { name: true },
-      });
-      if (!team) {
-        throw new NotFoundException(`No existe un equipo con id ${teamId}`);
-      }
+  private async assignInTransaction(
+    tx: Prisma.TransactionClient,
+    request: AssignmentRequest,
+  ): Promise<AssignmentCreationResponse> {
+    const target = await this.buildTarget(tx, request);
+    const teamCourse = await this.findTeamCourse(tx, target);
+    const roster = await this.buildRoster(tx, target);
+    const plan: AssignmentPlan = { target, roster, teamCourse };
 
-      const members = await tx.teamUser.findMany({
-        where: {
-          teamId,
-          leftAt: null,
-          membership: { status: UserStatus.active, role: UserRole.collaborator },
-        },
-        select: { userId: true },
-      });
-      if (members.length === 0) {
-        throw new BadRequestException('El equipo no tiene colaboradores activos');
-      }
+    const dueAt = await this.prepareTeamCourse(tx, plan);
+    const created = await this.createAssignments(tx, plan);
+    await this.auditIfChanged(tx, plan, created);
+    return this.buildCreationResponse(plan, dueAt, created);
+  }
 
-      const memberIds = members.map(({ userId }) => userId);
-      const alreadyAssigned = await tx.courseAssignment.findMany({
-        where: { userId: { in: memberIds }, courseVersionId: publishedVersion.id },
-        select: { userId: true },
-      });
-      const assignedIds = new Set(alreadyAssigned.map(({ userId }) => userId));
-      const newIds = memberIds.filter((userId) => !assignedIds.has(userId));
+  private async buildTarget(
+    tx: Prisma.TransactionClient,
+    request: AssignmentRequest,
+  ): Promise<AssignmentTarget> {
+    const course = await this.findPublishedCourse(tx, request.courseId);
+    const team = await this.findTeam(tx, request.teamId);
+    return {
+      ...request,
+      courseTitle: course.title,
+      courseVersionId: course.versionId,
+      teamName: team.name,
+    };
+  }
 
-      await tx.courseAssignment.updateMany({
-        where: {
-          userId: { in: newIds },
-          status: { in: [AssignmentStatus.pending, AssignmentStatus.in_progress] },
-          courseVersion: { courseId },
-        },
-        data: { status: AssignmentStatus.expired },
-      });
-      const { count } = await tx.courseAssignment.createMany({
-        data: newIds.map((userId) => ({
-          workspaceId,
-          teamId,
-          userId,
-          courseVersionId: publishedVersion.id,
-          assignedBy: authorId,
-          dueAt,
-        })),
-        skipDuplicates: true,
-      });
+  private async findPublishedCourse(
+    tx: Prisma.TransactionClient,
+    courseId: string,
+  ): Promise<{ title: string; versionId: string }> {
+    const course = await tx.course.findUnique({
+      where: { id: courseId },
+      select: {
+        title: true,
+        versions: { where: { status: VersionStatus.published }, select: { id: true } },
+      },
+    });
+    if (!course) {
+      throw new NotFoundException(`No existe un curso con id ${courseId}`);
+    }
+    const [publishedVersion] = course.versions;
+    if (!publishedVersion) {
+      throw new ConflictException('El curso no tiene una versión publicada');
+    }
+    return { title: course.title, versionId: publishedVersion.id };
+  }
 
-      if (count > 0) {
-        await tx.auditEvent.create({
-          data: {
-            workspaceId,
-            authorUserId: authorId,
-            entityType: EntityType.course,
-            entityId: courseId,
-            description: `Curso "${course.title}" asignado a ${count} miembros del equipo "${team.name}"`,
-          },
-        });
-      }
+  private async findTeam(tx: Prisma.TransactionClient, teamId: string): Promise<{ name: string }> {
+    const team = await tx.team.findUnique({ where: { id: teamId }, select: { name: true } });
+    if (!team) {
+      throw new NotFoundException(`No existe un equipo con id ${teamId}`);
+    }
+    return team;
+  }
 
-      return {
-        courseId,
-        teamId,
-        dueAt,
-        createdAssignmentsCount: count,
-        skippedAssignmentsCount: memberIds.length - count,
-      };
+  private async buildRoster(
+    tx: Prisma.TransactionClient,
+    { teamId, courseId }: AssignmentTarget,
+  ): Promise<TeamRoster> {
+    const memberIds = await this.findActiveCollaboratorIds(tx, teamId);
+    const newIds = await this.findMembersWithoutCourse(tx, memberIds, courseId);
+    return { memberIds, newIds };
+  }
+
+  private async findActiveCollaboratorIds(
+    tx: Prisma.TransactionClient,
+    teamId: string,
+  ): Promise<string[]> {
+    const members = await tx.teamUser.findMany({
+      where: { teamId, ...buildActiveCollaboratorWhere() },
+      select: { userId: true },
+    });
+    if (members.length === 0) {
+      throw new BadRequestException('El equipo no tiene colaboradores activos');
+    }
+    return members.map(({ userId }) => userId);
+  }
+
+  private async findMembersWithoutCourse(
+    tx: Prisma.TransactionClient,
+    memberIds: string[],
+    courseId: string,
+  ): Promise<string[]> {
+    const assigned = await tx.courseAssignment.findMany({
+      where: { userId: { in: memberIds }, courseVersion: { courseId } },
+      select: { userId: true },
+    });
+    const assignedIds = new Set(assigned.map(({ userId }) => userId));
+    return memberIds.filter((userId) => !assignedIds.has(userId));
+  }
+
+  private findTeamCourse(
+    tx: Prisma.TransactionClient,
+    { teamId, courseVersionId }: AssignmentTarget,
+  ): Promise<TeamCourseDue | null> {
+    return tx.teamCourse.findUnique({
+      where: { teamId_courseVersionId: { teamId, courseVersionId } },
+      select: { dueAt: true },
     });
   }
 
-  async listForUser(
-    userId: string,
-  ): Promise<AssignmentsResponse[]> {
-    
-    const assignments = await this.tenantPrisma.courseAssignment.findMany({
-      where: { userId },
-      select: COURSE_ASSIGNMENT_SELECT,
-      orderBy: [{ dueAt: {sort: 'asc', nulls: 'last'}}]
-    });
+  private async prepareTeamCourse(
+    tx: Prisma.TransactionClient,
+    { target, roster, teamCourse }: AssignmentPlan,
+  ): Promise<Date | null> {
+    if (teamCourse) {
+      return this.reuseTeamCourse(teamCourse.dueAt, roster.newIds);
+    }
+    await this.createTeamCourse(tx, target);
+    return target.requestedDueAt;
+  }
 
-    return assignments.map(({ id, courseVersion, _count, ...assignment }) => {
-      const totalModules = courseVersion._count.modules;
-      return {
-        assignmentId: id.toString(),
-        courseId: courseVersion.course.id,
-        courseVersionId: courseVersion.id,
-        title: courseVersion.course.title,
-        ...assignment,
-        progressPercentage:
-          totalModules === 0 ? 0 : Math.round((_count.moduleProgress / totalModules) * 100),
-      };
+  private reuseTeamCourse(teamDueAt: Date | null, newIds: string[]): Date | null {
+    this.ensureMissingMembers(newIds);
+    this.ensureTeamDueAtNotice(teamDueAt);
+    return teamDueAt;
+  }
+
+  private ensureMissingMembers(newIds: string[]): void {
+    if (newIds.length === 0) {
+      throw new ConflictException('El curso ya está asignado a todos los colaboradores del equipo');
+    }
+  }
+
+  private ensureTeamDueAtNotice(teamDueAt: Date | null): void {
+    if (!hasMinimumNotice(teamDueAt)) {
+      throw new BadRequestException(
+        `El plazo del equipo vence en menos de ${MIN_DUE_NOTICE_HOURS} horas`,
+      );
+    }
+  }
+
+  private async createTeamCourse(
+    tx: Prisma.TransactionClient,
+    { workspaceId, authorId, teamId, courseVersionId, requestedDueAt }: AssignmentTarget,
+  ): Promise<void> {
+    await tx.teamCourse.create({
+      data: { workspaceId, teamId, courseVersionId, assignedBy: authorId, dueAt: requestedDueAt },
     });
+  }
+
+  private async createAssignments(
+    tx: Prisma.TransactionClient,
+    { target, roster }: AssignmentPlan,
+  ): Promise<number> {
+    const { workspaceId, authorId, courseVersionId } = target;
+    const { count } = await tx.courseAssignment.createMany({
+      data: roster.newIds.map((userId) => ({
+        workspaceId,
+        userId,
+        courseVersionId,
+        assignedBy: authorId,
+      })),
+      skipDuplicates: true,
+    });
+    return count;
+  }
+
+
+  private async auditIfChanged(
+    tx: Prisma.TransactionClient,
+    plan: AssignmentPlan,
+    created: number,
+  ): Promise<void> {
+    if (!this.hasAssignmentChanged(plan, created)) return;
+    await this.auditAssignment(tx, plan.target, created);
+  }
+
+  private hasAssignmentChanged({ teamCourse }: AssignmentPlan, created: number): boolean {
+    const isNewTeamCourse = teamCourse === null;
+    return isNewTeamCourse || created > 0;
+  }
+
+  private async auditAssignment(
+    tx: Prisma.TransactionClient,
+    { workspaceId, authorId, courseId, courseTitle, teamName }: AssignmentTarget,
+    created: number,
+  ): Promise<void> {
+    await tx.auditEvent.create({
+      data: {
+        workspaceId,
+        authorUserId: authorId,
+        entityType: EntityType.course,
+        entityId: courseId,
+        description: `Curso "${courseTitle}" asignado al equipo "${teamName}" (${created} miembros nuevos)`,
+      },
+    });
+  }
+
+  private buildCreationResponse(
+    { target, roster }: AssignmentPlan,
+    dueAt: Date | null,
+    created: number,
+  ): AssignmentCreationResponse {
+    return {
+      courseId: target.courseId,
+      teamId: target.teamId,
+      dueAt,
+      createdAssignmentsCount: created,
+      skippedAssignmentsCount: roster.memberIds.length - created,
+    };
   }
 }

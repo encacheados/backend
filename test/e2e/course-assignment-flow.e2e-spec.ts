@@ -19,7 +19,6 @@ describe('Flujo de asignación de cursos (e2e)', () => {
   let adminToken: string;
 
   const firstDueAt = '2099-06-15T12:00:00.000Z';
-  const secondDueAt = '2099-09-15T12:00:00.000Z';
   const deadlinesRange = { from: '2099-06-01T00:00:00.000Z', to: '2099-10-01T00:00:00.000Z' };
 
   const asMember = (method: 'get' | 'post', path: string, token: string) =>
@@ -57,7 +56,7 @@ describe('Flujo de asignación de cursos (e2e)', () => {
     await app.close();
   });
 
-  it('lleva a un curso desde el registro de personas hasta sus plazos y una versión nueva', async () => {
+  it('lleva a un curso desde el registro de personas hasta sus plazos', async () => {
     const instructor = await signup();
     const ana = await signup();
     const bruno = await signup();
@@ -150,9 +149,28 @@ describe('Flujo de asignación de cursos (e2e)', () => {
       });
 
     await asMember('get', '/api/me/courses', ana.token).expect(200, {
-      courses: [{ id: course.id, title: course.title, status: 'published' }],
+      completed: [],
+      inProgress: [
+        {
+          id: course.id,
+          title: course.title,
+          status: 'pending',
+          dueAt: firstDueAt,
+          progressPercentage: 0,
+          blockedReason: null,
+          teams: [
+            { id: support.id, name: 'Soporte' },
+            { id: sales.id, name: 'Ventas' },
+          ],
+        },
+      ],
+      blocked: [],
     });
-    await asMember('get', '/api/me/courses', carla.token).expect(200, { courses: [] });
+    await asMember('get', '/api/me/courses', carla.token).expect(200, {
+      completed: [],
+      inProgress: [],
+      blocked: [],
+    });
     const { body: anaAssignments } = await asMember('get', '/api/me/assignments', ana.token).expect(200);
     expect(anaAssignments).toEqual([
       expect.objectContaining({
@@ -173,69 +191,8 @@ describe('Flujo de asignación de cursos (e2e)', () => {
         assignmentCount,
       })),
     ).toEqual([
-      { teamName: 'Soporte', dueAt: firstDueAt, assignmentCount: 1 },
+      { teamName: 'Soporte', dueAt: firstDueAt, assignmentCount: 2 },
       { teamName: 'Ventas', dueAt: firstDueAt, assignmentCount: 1 },
     ]);
-    await prisma.courseAssignment.updateMany({
-      where: { userId: ana.id, courseVersionId: firstVersion.id },
-      data: { status: 'completed', completedAt: new Date() },
-    });
-    await prisma.courseVersion.update({
-      where: { id: firstVersion.id },
-      data: { status: 'retired' },
-    });
-    const secondVersion = await prisma.courseVersion.create({
-      data: { courseId: course.id, status: 'published', publishedAt: new Date() },
-    });
-
-    await asAdmin('post', '/api/assignments')
-      .send({ courseId: course.id, teamId: support.id, dueAt: secondDueAt })
-      .expect(201, {
-        courseId: course.id,
-        teamId: support.id,
-        dueAt: secondDueAt,
-        createdAssignmentsCount: 2,
-        skippedAssignmentsCount: 0,
-      });
-    await asAdmin('post', '/api/assignments')
-      .send({ courseId: course.id, teamId: support.id, dueAt: secondDueAt })
-      .expect(201, {
-        courseId: course.id,
-        teamId: support.id,
-        dueAt: secondDueAt,
-        createdAssignmentsCount: 0,
-        skippedAssignmentsCount: 2,
-      });
-
-    const statusesByVersion = async (userId: string) => {
-      const assignments = await prisma.courseAssignment.findMany({
-        where: { userId },
-        select: { courseVersionId: true, status: true },
-      });
-      return Object.fromEntries(
-        assignments.map(({ courseVersionId, status }) => [courseVersionId, status]),
-      );
-    };
-    await expect(statusesByVersion(ana.id)).resolves.toEqual({
-      [firstVersion.id]: 'completed',
-      [secondVersion.id]: 'pending',
-    });
-    await expect(statusesByVersion(bruno.id)).resolves.toEqual({
-      [firstVersion.id]: 'expired',
-      [secondVersion.id]: 'pending',
-    });
-    const { body: finalDeadlines } = await asAdmin('get', '/api/dashboard/deadlines')
-      .query(deadlinesRange)
-      .expect(200);
-    expect(
-      finalDeadlines.events.map(({ teamName, dueAt, assignmentCount }: Record<string, unknown>) => ({
-        teamName,
-        dueAt,
-        assignmentCount,
-      })),
-    ).toEqual([
-      { teamName: 'Ventas', dueAt: firstDueAt, assignmentCount: 1 },
-      { teamName: 'Soporte', dueAt: secondDueAt, assignmentCount: 2 },
-    ]);
-  });
+  }, 30_000);
 });

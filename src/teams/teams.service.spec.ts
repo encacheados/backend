@@ -13,10 +13,14 @@ describe('TeamsService', () => {
   const tx = {
     userWorkspace: { findMany: jest.fn() },
     team: { create: jest.fn(), findUnique: jest.fn() },
-    teamUser: { findMany: jest.fn(), createMany: jest.fn() },
+    teamUser: { findMany: jest.fn(), createMany: jest.fn(), updateMany: jest.fn() },
     auditEvent: { create: jest.fn(), createMany: jest.fn() },
   };
-  const tenantPrisma = { team: { findMany: jest.fn() }, $transaction: jest.fn() };
+  const tenantPrisma = {
+    team: { findMany: jest.fn() },
+    courseAssignment: { findMany: jest.fn() },
+    $transaction: jest.fn(),
+  };
 
   const teamId = '2b3c4d5e-6f70-4a1b-8c2d-3e4f5a6b7c8d';
   const adminId = '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a';
@@ -31,9 +35,6 @@ describe('TeamsService', () => {
   const team = { id: teamId, name: 'Ventas' };
 
   const dueAt = new Date('2026-10-20T23:59:00Z');
-  const onTime = { status: 'completed', completedAt: new Date('2026-10-19T12:00:00Z'), dueAt };
-  const late = { status: 'completed', completedAt: new Date('2026-10-21T12:00:00Z'), dueAt };
-  const unfinished = { status: 'in_progress', completedAt: null, dueAt };
 
   beforeEach(async () => {
     jest.resetAllMocks();
@@ -138,10 +139,42 @@ describe('TeamsService', () => {
   });
 
   describe('getCompliance', () => {
-    it('devuelve el cumplimiento de cada equipo con su id y nombre', async () => {
+    const teamRow = (id: string, name: string, memberIds: string[], courseIds: string[]) => ({
+      id,
+      name,
+      members: memberIds.map((userId) => ({ userId })),
+      courses: courseIds.map((courseId) => ({
+        dueAt,
+        courseVersionId: `${courseId}-v1`,
+        courseVersion: { courseId },
+      })),
+    });
+    const outcome = (userId: string, completedAt: Date | null, courseId = 'course-1') => ({
+      userId,
+      courseVersionId: `${courseId}-v1`,
+      status: completedAt ? 'completed' : 'in_progress',
+      completedAt,
+      courseVersion: { courseId },
+    });
+    const onTime = new Date('2026-10-19T12:00:00Z');
+    const late = new Date('2026-10-21T12:00:00Z');
+
+    beforeEach(() => {
+      tenantPrisma.team.findMany.mockResolvedValue([]);
+      tenantPrisma.courseAssignment.findMany.mockResolvedValue([]);
+    });
+
+    it('evalúa a los miembros de cada equipo contra el plazo de sus cursos vencidos', async () => {
       tenantPrisma.team.findMany.mockResolvedValue([
-        { id: 'team-sales', name: 'Ventas', assignments: [onTime, onTime, onTime, late] },
-        { id: 'team-people', name: 'Personas', assignments: [onTime, unfinished] },
+        teamRow('team-sales', 'Ventas', ['ana', 'bea', 'cata', 'dani'], ['course-1']),
+        teamRow('team-people', 'Personas', ['ana', 'eli'], ['course-1']),
+      ]);
+      tenantPrisma.courseAssignment.findMany.mockResolvedValue([
+        outcome('ana', onTime),
+        outcome('bea', onTime),
+        outcome('cata', onTime),
+        outcome('dani', late),
+        outcome('eli', null),
       ]);
 
       await expect(service.getCompliance()).resolves.toEqual([
@@ -150,34 +183,36 @@ describe('TeamsService', () => {
       ]);
     });
 
-    it('trae solo las asignaciones con plazo vencido de cada equipo', async () => {
-      tenantPrisma.team.findMany.mockResolvedValue([]);
-
-      await service.getCompliance();
-      expect(tenantPrisma.team.findMany).toHaveBeenCalledWith({
-        select: {
-          id: true,
-          name: true,
-          assignments: {
-            where: { dueAt: { lt: expect.any(Date) } },
-            select: { status: true, completedAt: true, dueAt: true },
-          },
-        },
-      });
-    });
-
-    it('usa la fecha actual como corte en cada llamada', async () => {
-      tenantPrisma.team.findMany.mockResolvedValue([]);
+    it('trae los cursos vencidos y los miembros actuales de cada equipo', async () => {
       const before = Date.now();
 
       await service.getCompliance();
-      const { lt } = tenantPrisma.team.findMany.mock.calls[0][0].select.assignments.where.dueAt;
-      expect(lt.getTime()).toBeGreaterThanOrEqual(before);
+
+      const { select } = tenantPrisma.team.findMany.mock.calls[0][0];
+      expect(select.members).toEqual({ where: { leftAt: null }, select: { userId: true } });
+      expect(select.courses.where.dueAt.lt.getTime()).toBeGreaterThanOrEqual(before);
     });
 
-    it('devuelve null para un equipo sin asignaciones vencidas', async () => {
+    it('busca las asignaciones de esos miembros para esos cursos', async () => {
       tenantPrisma.team.findMany.mockResolvedValue([
-        { id: 'team-admin', name: 'Administración', assignments: [] },
+        teamRow('team-sales', 'Ventas', ['ana', 'bea'], ['course-1']),
+      ]);
+
+      await service.getCompliance();
+
+      expect(tenantPrisma.courseAssignment.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            userId: { in: ['ana', 'bea'] },
+            courseVersion: { courseId: { in: ['course-1'] } },
+          },
+        }),
+      );
+    });
+
+    it('devuelve null para un equipo sin cursos vencidos', async () => {
+      tenantPrisma.team.findMany.mockResolvedValue([
+        teamRow('team-admin', 'Administración', ['ana'], []),
       ]);
 
       await expect(service.getCompliance()).resolves.toEqual([
@@ -186,8 +221,6 @@ describe('TeamsService', () => {
     });
 
     it('devuelve una lista vacía si el workspace no tiene equipos', async () => {
-      tenantPrisma.team.findMany.mockResolvedValue([]);
-
       await expect(service.getCompliance()).resolves.toEqual([]);
     });
   });
@@ -401,6 +434,75 @@ describe('TeamsService', () => {
       await expect(
         service.assignMembers(workspaceId, adminId, teamId, memberIds),
       ).rejects.toBe(error);
+    });
+  });
+
+  describe('removeMembers', () => {
+    const remove = (membersIds: string[] = memberIds) =>
+      service.removeMembers(workspaceId, adminId, { teamId, membersIds });
+    const activeMember = (userId: string, email: string) => ({
+      userId,
+      membership: { user: { email } },
+    });
+
+    beforeEach(() => {
+      tx.teamUser.findMany.mockResolvedValue([
+        activeMember(anaId, 'ana@mail.cl'),
+        activeMember(beaId, 'bea@mail.cl'),
+      ]);
+    });
+
+    it('marca la salida solo de las membresías activas de los usuarios pedidos', async () => {
+      await remove();
+
+      expect(tx.teamUser.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { teamId, userId: { in: memberIds }, leftAt: null } }),
+      );
+      expect(tx.teamUser.updateMany).toHaveBeenCalledWith({
+        where: { teamId, userId: { in: memberIds }, leftAt: null },
+        data: { leftAt: expect.any(Date) },
+      });
+    });
+
+    it('registra la salida de cada miembro retirado', async () => {
+      await remove();
+
+      expect(tx.auditEvent.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            workspaceId,
+            authorUserId: adminId,
+            entityType: 'user',
+            entityId: anaId,
+            description: 'Usuario ana@mail.cl retirado del equipo "Ventas"',
+          },
+          expect.objectContaining({ entityId: beaId }),
+        ],
+      });
+    });
+
+    it('ignora los ids repetidos', async () => {
+      await remove([anaId, anaId]);
+
+      expect(tx.teamUser.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ userId: { in: [anaId] } }) }),
+      );
+    });
+
+    it('no escribe nada si nadie de la lista es miembro activo', async () => {
+      tx.teamUser.findMany.mockResolvedValue([]);
+
+      await remove();
+
+      expect(tx.teamUser.updateMany).not.toHaveBeenCalled();
+      expect(tx.auditEvent.createMany).not.toHaveBeenCalled();
+    });
+
+    it('responde 404 si el equipo no existe en el workspace', async () => {
+      tx.team.findUnique.mockResolvedValue(null);
+
+      await expect(remove()).rejects.toBeInstanceOf(NotFoundException);
+      expect(tx.teamUser.updateMany).not.toHaveBeenCalled();
     });
   });
 });

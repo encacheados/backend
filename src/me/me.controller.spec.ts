@@ -1,6 +1,6 @@
 import { Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
-import { AssignmentsService } from '../assignments/assignments.service';
+import { MemberAssignmentsService } from '../assignments/member-assignments.service';
 import { SKIP_TENANT_KEY } from '../common/tenant/skip-tenant.decorator';
 import { CoursesService } from '../courses/courses.service';
 import { UserRole } from '../generated/prisma/client';
@@ -26,7 +26,7 @@ describe('MeController', () => {
       controllers: [MeController],
       providers: [
         { provide: WorkspacesService, useValue: service },
-        { provide: AssignmentsService, useValue: assignmentsService },
+        { provide: MemberAssignmentsService, useValue: assignmentsService },
         { provide: CoursesService, useValue: coursesService },
       ],
     }).compile();

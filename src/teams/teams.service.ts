@@ -4,22 +4,21 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { compliancePercentage } from '../assignments/compliance';
+import { AssignmentOutcome } from '../assignments/assignment.types';
+import { buildTeamDueAssignments, compliancePercentage } from '../assignments/compliance';
 import { EntityType, Prisma, UserRole, UserStatus } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
 import { ListTeamsQueryDto } from './dto/list-teams-query.dto';
+import { RemoveMembersDto } from './dto/remove-members.dto';
 import { TeamComplianceResponse, TeamCreationResponse, TeamList } from './team.response';
-
-interface TeamRef {
-  id: string;
-  name: string;
-}
-
-interface Collaborator {
-  userId: string;
-  email: string;
-}
+import {
+  Collaborator,
+  MemberRemoval,
+  TeamDeparture,
+  TeamRef,
+  TeamWithDueCourses,
+} from './teams.types';
 
 @Injectable()
 export class TeamsService {
@@ -55,23 +54,71 @@ export class TeamsService {
   }
 
   async getCompliance(): Promise<TeamComplianceResponse[]> {
+    const teams = await this.findTeamsWithDueCourses(new Date());
+    const outcomes = await this.findMemberOutcomes(teams);
+    return teams.map((team) => this.buildTeamCompliance(team, outcomes));
+  }
+
+  private async findTeamsWithDueCourses(now: Date): Promise<TeamWithDueCourses[]> {
     const teams = await this.tenantPrisma.team.findMany({
       select: {
         id: true,
         name: true,
-        assignments: {
-          where: { dueAt: { lt: new Date() } },
-          select: { status: true, completedAt: true, dueAt: true },
+        members: { where: { leftAt: null }, select: { userId: true } },
+        courses: {
+          where: { dueAt: { lt: now } },
+          select: {
+            dueAt: true,
+            courseVersionId: true,
+            courseVersion: { select: { courseId: true } },
+          },
         },
       },
     });
-
-    return teams.map(({ id, name, assignments }) => ({
-      teamId: id,
-      teamName: name,
-      compliancePercentage: compliancePercentage(assignments),
+    return teams.map(({ id, name, members, courses }) => ({
+      id,
+      name,
+      teamCourses: courses.map(({ dueAt, courseVersionId, courseVersion }) => ({
+        courseId: courseVersion.courseId,
+        courseVersionId,
+        dueAt,
+        memberIds: members.map(({ userId }) => userId),
+      })),
     }));
   }
+
+  private async findMemberOutcomes(teams: TeamWithDueCourses[]): Promise<AssignmentOutcome[]> {
+    const teamCourses = teams.flatMap(({ teamCourses }) => teamCourses);
+    const assignments = await this.tenantPrisma.courseAssignment.findMany({
+      where: {
+        userId: { in: teamCourses.flatMap(({ memberIds }) => memberIds) },
+        courseVersion: { courseId: { in: teamCourses.map(({ courseId }) => courseId) } },
+      },
+      select: {
+        userId: true,
+        courseVersionId: true,
+        status: true,
+        completedAt: true,
+        courseVersion: { select: { courseId: true } },
+      },
+    });
+    return assignments.map(({ courseVersion, ...assignment }) => ({
+      ...assignment,
+      courseId: courseVersion.courseId,
+    }));
+  }
+
+  private buildTeamCompliance(
+    { id, name, teamCourses }: TeamWithDueCourses,
+    outcomes: AssignmentOutcome[],
+  ): TeamComplianceResponse {
+    return {
+      teamId: id,
+      teamName: name,
+      compliancePercentage: compliancePercentage(buildTeamDueAssignments(teamCourses, outcomes)),
+    };
+  }
+
 
   async createTeam(
     workspaceId: string,
@@ -151,6 +198,79 @@ export class TeamsService {
       }
       throw error;
     }
+  }
+
+  async removeMembers(
+    workspaceId: string,
+    authorId: string,
+    { teamId, membersIds }: RemoveMembersDto,
+  ): Promise<void> {
+    const removal: MemberRemoval = {
+      workspaceId,
+      authorId,
+      teamId,
+      userIds: [...new Set(membersIds)],
+    };
+    await this.tenantPrisma.$transaction((tx) => this.removeInTransaction(tx, removal));
+  }
+
+  private async removeInTransaction(
+    tx: Prisma.TransactionClient,
+    removal: MemberRemoval,
+  ): Promise<void> {
+    const team = await this.findTeamRef(tx, removal.teamId);
+    const members = await this.findActiveMembers(tx, removal);
+    if (members.length === 0) return;
+
+    await this.markMembersAsLeft(tx, removal);
+    await this.auditDepartures(tx, { removal, team, members });
+  }
+
+  private async findTeamRef(tx: Prisma.TransactionClient, teamId: string): Promise<TeamRef> {
+    const team = await tx.team.findUnique({
+      where: { id: teamId },
+      select: { id: true, name: true },
+    });
+    if (!team) {
+      throw this.teamNotFound(teamId);
+    }
+    return team;
+  }
+
+  private async findActiveMembers(
+    tx: Prisma.TransactionClient,
+    { teamId, userIds }: MemberRemoval,
+  ): Promise<Collaborator[]> {
+    const memberships = await tx.teamUser.findMany({
+      where: { teamId, userId: { in: userIds }, leftAt: null },
+      select: { userId: true, membership: { select: { user: { select: { email: true } } } } },
+    });
+    return memberships.map(({ userId, membership }) => ({ userId, email: membership.user.email }));
+  }
+
+  private async markMembersAsLeft(
+    tx: Prisma.TransactionClient,
+    { teamId, userIds }: MemberRemoval,
+  ): Promise<void> {
+    await tx.teamUser.updateMany({
+      where: { teamId, userId: { in: userIds }, leftAt: null },
+      data: { leftAt: new Date() },
+    });
+  }
+
+  private async auditDepartures(
+    tx: Prisma.TransactionClient,
+    { removal, team, members }: TeamDeparture,
+  ): Promise<void> {
+    await tx.auditEvent.createMany({
+      data: members.map(({ userId, email }) => ({
+        workspaceId: removal.workspaceId,
+        authorUserId: removal.authorId,
+        entityType: EntityType.user,
+        entityId: userId,
+        description: `Usuario ${email} retirado del equipo "${team.name}"`,
+      })),
+    });
   }
 
   private async findCollaborators(

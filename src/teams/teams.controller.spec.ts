@@ -6,7 +6,12 @@ import { TeamsService } from './teams.service';
 
 describe('TeamsController', () => {
   let controller: TeamsController;
-  const service = { listTeams: jest.fn(), createTeam: jest.fn(), assignMembers: jest.fn() };
+  const service = {
+    listTeams: jest.fn(),
+    createTeam: jest.fn(),
+    assignMembers: jest.fn(),
+    removeMembers: jest.fn(),
+  };
 
   const teamId = '2b3c4d5e-6f70-4a1b-8c2d-3e4f5a6b7c8d';
   const adminId = '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a';
@@ -56,6 +61,14 @@ describe('TeamsController', () => {
       controller.assignMembers(workspaceId, admin, { teamId, membersIds: memberIds }),
     ).resolves.toBeUndefined();
     expect(service.assignMembers).toHaveBeenCalledWith(workspaceId, adminId, teamId, memberIds);
+  });
+
+  it('retira miembros delegando en el servicio con el administrador como autor', async () => {
+    const dto = { teamId, membersIds: memberIds };
+    service.removeMembers.mockResolvedValue(undefined);
+
+    await expect(controller.removeMembers(workspaceId, admin, dto)).resolves.toBeUndefined();
+    expect(service.removeMembers).toHaveBeenCalledWith(workspaceId, adminId, dto);
   });
 
   it('exige ser administrador en todas las rutas del controlador', () => {

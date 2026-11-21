@@ -1,5 +1,5 @@
 import { Test } from '@nestjs/testing';
-import { CourseEditorGuard } from '../courses/course-editor.guard';
+import { CourseEditorGuard } from '../courses/access/course-editor.guard';
 import { ResourcesController } from './resources.controller';
 import { ResourcesService } from './resources.service';
 
