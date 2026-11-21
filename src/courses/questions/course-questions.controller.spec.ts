@@ -7,7 +7,7 @@ import { CourseQuestionsService } from './course-questions.service';
 
 describe('CourseQuestionsController', () => {
   let controller: CourseQuestionsController;
-  const service = { list: jest.fn(), create: jest.fn(), remove: jest.fn() };
+  const service = { list: jest.fn(), create: jest.fn(), update: jest.fn(), remove: jest.fn() };
 
   const workspaceId = '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
   const courseId = '5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b';
@@ -51,6 +51,14 @@ describe('CourseQuestionsController', () => {
     expect(service.create).toHaveBeenCalledWith(workspaceId, user.id, courseId, dto);
   });
 
+  it('update delega con el workspace, el autor y el dto', async () => {
+    const body = { questions: [{ id: questionId, ...dto }] };
+    service.update.mockResolvedValue([]);
+
+    await expect(controller.update(workspaceId, user, courseId, body)).resolves.toEqual([]);
+    expect(service.update).toHaveBeenCalledWith(workspaceId, user.id, courseId, body);
+  });
+
   it('remove delega con la pregunta de la ruta', async () => {
     service.remove.mockResolvedValue(undefined);
 
@@ -70,6 +78,7 @@ describe('CourseQuestionsController', () => {
   it('list no tiene guard de rol; las escrituras exigen ser el instructor asignado', () => {
     expect(guardsOf('list')).toBeUndefined();
     expect(guardsOf('create')).toEqual([CourseEditorGuard]);
+    expect(guardsOf('update')).toEqual([CourseEditorGuard]);
     expect(guardsOf('remove')).toEqual([CourseEditorGuard]);
   });
 

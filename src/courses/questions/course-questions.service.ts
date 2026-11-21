@@ -4,7 +4,8 @@ import { InjectTenantPrisma, TenantPrismaClient } from '../../prisma/tenant-pris
 import { CourseAccessService } from '../access/course-access.service';
 import { QuestionResponse } from './course-question.response';
 import { nextPosition, recordAudit, withConcurrentChange } from '../access/course-content';
-import { CreateQuestionDto } from './dto/create-question.dto';
+import { CreateQuestionDto, CreateQuestionOptionDto } from './dto/create-question.dto';
+import { UpdateQuestionDto, UpdateQuestionsDto } from './dto/update-questions.dto';
 
 const QUESTION_SELECT = {
   id: true,
@@ -17,6 +18,28 @@ const QUESTION_SELECT = {
 } satisfies Prisma.QuestionSelect;
 
 type StoredQuestion = Prisma.QuestionGetPayload<{ select: typeof QUESTION_SELECT }>;
+
+function sameOptions(
+  stored: StoredQuestion['options'],
+  incoming: CreateQuestionOptionDto[],
+): boolean {
+  return (
+    stored.length === incoming.length &&
+    stored.every(
+      ({ content, isCorrect }, index) =>
+        content === incoming[index].content && isCorrect === incoming[index].isCorrect,
+    )
+  );
+}
+
+function toOptionRows(questionId: string, options: CreateQuestionOptionDto[]) {
+  return options.map(({ content, isCorrect }, index) => ({
+    questionId,
+    content,
+    isCorrect,
+    position: index + 1,
+  }));
+}
 
 @Injectable()
 export class CourseQuestionsService {
@@ -72,6 +95,47 @@ export class CourseQuestionsService {
     return this.toResponse(question, courseId, true);
   }
 
+  async update(
+    workspaceId: string,
+    userId: string,
+    courseId: string,
+    { questions }: UpdateQuestionsDto,
+  ): Promise<QuestionResponse[]> {
+    const draft = await this.courseAccess.findDraft(workspaceId, courseId);
+
+    const result = await withConcurrentChange(() =>
+      this.tenantPrisma.$transaction(async (tx) => {
+        const stored = await tx.question.findMany({
+          where: { courseVersionId: draft.id },
+          orderBy: { position: 'asc' },
+          select: QUESTION_SELECT,
+        });
+        const storedById = new Map(stored.map((question) => [question.id, question]));
+        const unknown = questions.find(({ id }) => !storedById.has(id));
+        if (unknown) {
+          throw new NotFoundException(`No existe una pregunta con id ${unknown.id} en este curso`);
+        }
+
+        let changed = false;
+        for (const question of questions) {
+          if (await this.applyChanges(tx, storedById.get(question.id)!, question)) {
+            await this.audit(tx, workspaceId, userId, courseId, 'editada en');
+            changed = true;
+          }
+        }
+        if (!changed) return stored;
+
+        return tx.question.findMany({
+          where: { courseVersionId: draft.id },
+          orderBy: { position: 'asc' },
+          select: QUESTION_SELECT,
+        });
+      }),
+    );
+
+    return result.map((question) => this.toResponse(question, courseId, true));
+  }
+
   async remove(
     workspaceId: string,
     userId: string,
@@ -94,6 +158,24 @@ export class CourseQuestionsService {
     });
   }
 
+  private async applyChanges(
+    tx: Prisma.TransactionClient,
+    stored: StoredQuestion,
+    { id, prompt, options }: UpdateQuestionDto,
+  ): Promise<boolean> {
+    const promptChanged = stored.prompt !== prompt;
+    const optionsChanged = !sameOptions(stored.options, options);
+
+    if (promptChanged) {
+      await tx.question.update({ where: { id }, data: { prompt } });
+    }
+    if (optionsChanged) {
+      await tx.questionOption.deleteMany({ where: { questionId: id } });
+      await tx.questionOption.createMany({ data: toOptionRows(id, options) });
+    }
+    return promptChanged || optionsChanged;
+  }
+
   private toResponse(
     { options, ...question }: StoredQuestion,
     courseId: string,
@@ -111,7 +193,7 @@ export class CourseQuestionsService {
     workspaceId: string,
     userId: string,
     courseId: string,
-    action: 'agregada al' | 'eliminada del',
+    action: 'agregada al' | 'eliminada del' | 'editada en',
   ): Promise<void> {
     const { title } = await tx.course.findUniqueOrThrow({
       where: { id: courseId },

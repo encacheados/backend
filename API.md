@@ -179,6 +179,7 @@ El backend publica el contrato en formato OpenAPI y una página de Swagger UI pa
 | `DELETE` | [`/api/courses/{courseId}/modules/{moduleId}`](#delete-apicoursescourseidmodulesmoduleid) | Token + workspace + instructor asignado |
 | `GET` | [`/api/courses/{courseId}/questions`](#get-apicoursescourseidquestions) | Token + workspace + instructor asignado o colaborador asignado |
 | `POST` | [`/api/courses/{courseId}/questions`](#post-apicoursescourseidquestions) | Token + workspace + instructor asignado |
+| `PATCH` | [`/api/courses/{courseId}/questions`](#patch-apicoursescourseidquestions) | Token + workspace + instructor asignado |
 | `DELETE` | [`/api/courses/{courseId}/questions/{questionId}`](#delete-apicoursescourseidquestionsquestionid) | Token + workspace + instructor asignado |
 | `POST` | [`/api/courses/{courseId}/modules/{moduleId}/file`](#post-apicoursescourseidmodulesmoduleidfile) | Token + workspace + instructor asignado |
 | `POST` | [`/api/courses/{courseId}/modules/{moduleId}/file/confirm`](#post-apicoursescourseidmodulesmoduleidfileconfirm) | Token + workspace + instructor asignado |
@@ -1155,6 +1156,52 @@ Agrega una pregunta al final de la evaluación, con sus alternativas.
 | `400` | `["options debe tener exactamente una opción correcta"]` | Ninguna o más de una alternativa tiene `isCorrect: true`. |
 | `400` | `["options must contain at least 2 elements", ...]` | Menos de 2 o más de 10 alternativas, o algún campo no cumple sus reglas. |
 | `409` | `Otro cambio ocurrió al mismo tiempo, reintenta` | Otra solicitud agregó una pregunta en el mismo instante. Basta con reintentar. |
+
+También aplican los [errores de la sección](#edición-de-cursos).
+
+### `PATCH /api/courses/{courseId}/questions`
+
+Edita una o más preguntas del borrador en una sola operación. Se puede mandar la evaluación completa aunque no todo haya cambiado: el backend compara cada pregunta con lo guardado y solo escribe lo distinto.
+
+- Si cambia `prompt`, se actualiza el enunciado.
+- Si cambia cualquier alternativa (contenido, cuál es correcta, orden o cantidad), se reemplazan **todas** las alternativas de esa pregunta, así que sus `id` cambian. Si no cambian, conservan sus `id`.
+- Las preguntas que no vienen en el body quedan como están. No cambia el orden de las preguntas.
+- Es todo o nada: si una pregunta falla, no se guarda ninguna.
+
+**Body**
+
+| Campo | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `questions` | array | Sí | Al menos una pregunta, sin `id` repetidos. |
+| `questions[].id` | uuid | Sí | Una pregunta del borrador de este curso. |
+| `questions[].prompt` | string | Sí | Igual que en [`POST`](#post-apicoursescourseidquestions). |
+| `questions[].options` | array | Sí | Igual que en [`POST`](#post-apicoursescourseidquestions): la lista completa, en orden. |
+
+```json
+{
+  "questions": [
+    {
+      "id": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "prompt": "Which SQL clause filters grouped rows?",
+      "options": [
+        { "content": "WHERE", "isCorrect": false },
+        { "content": "HAVING", "isCorrect": true }
+      ]
+    }
+  ]
+}
+```
+
+**Respuesta `200 OK`:** todas las preguntas del borrador, como en [`GET .../questions`](#get-apicoursescourseidquestions), con `isCorrect`.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["questions no puede repetir el id de una pregunta"]` | Dos preguntas traen el mismo `id`. |
+| `400` | `["questions.0.options debe tener exactamente una opción correcta", ...]` | Alguna pregunta no cumple las reglas de [`POST`](#post-apicoursescourseidquestions). |
+| `404` | `No existe una pregunta con id <id> en este curso` | Algún `id` no existe o no es del borrador de este curso. |
+| `409` | `Otro cambio ocurrió al mismo tiempo, reintenta` | Otra solicitud cambió las alternativas en el mismo instante. Basta con reintentar. |
 
 También aplican los [errores de la sección](#edición-de-cursos).
 
