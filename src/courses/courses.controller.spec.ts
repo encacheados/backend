@@ -3,7 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { UserRole } from '../generated/prisma/client';
 import { WorkspaceAdminGuard } from '../workspaces/workspace-admin.guard';
-import { CourseEditorGuard } from './course-editor.guard';
+import { CourseEditorGuard } from './access/course-editor.guard';
 import { CoursesController } from './courses.controller';
 import { CoursesService } from './courses.service';
 

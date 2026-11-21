@@ -8,8 +8,9 @@ import {
 import { Test } from '@nestjs/testing';
 import { Prisma, UserRole } from '../generated/prisma/client';
 import { TENANT_PRISMA } from '../prisma/tenant-prisma';
-import { CourseAccessService } from './course-access.service';
-import { effectiveStatusFilter } from './course-status';
+import { CourseAccessService } from './access/course-access.service';
+import { effectiveStatusFilter } from './access/course-status';
+import { CollaboratorCoursesService } from '../collaborator-courses/collaborator-courses.service';
 import { CoursesService } from './courses.service';
 
 function prismaError(code: string): Prisma.PrismaClientKnownRequestError {
@@ -31,6 +32,7 @@ describe('CoursesService', () => {
     auditEvent: { create: jest.fn(), createMany: jest.fn() },
   };
   const courseAccess = { resolveReadable: jest.fn(), findDraft: jest.fn() };
+  const collaboratorCourses = { listGroupedByStatus: jest.fn() };
   const tenantPrisma = {
     $transaction: jest.fn(),
     course: { findMany: jest.fn(), count: jest.fn() },
@@ -55,6 +57,7 @@ describe('CoursesService', () => {
         CoursesService,
         { provide: TENANT_PRISMA, useValue: tenantPrisma },
         { provide: CourseAccessService, useValue: courseAccess },
+        { provide: CollaboratorCoursesService, useValue: collaboratorCourses },
       ],
     }).compile();
     service = moduleRef.get(CoursesService);
@@ -340,20 +343,13 @@ describe('CoursesService', () => {
       );
     });
 
-    it('filtra por asignaciones no expiradas a quien es colaborador', async () => {
-      tenantPrisma.course.findMany.mockResolvedValue([]);
+    it('entrega al colaborador sus cursos agrupados por estado', async () => {
+      const groups = { completed: [], inProgress: [], blocked: [] };
+      collaboratorCourses.listGroupedByStatus.mockResolvedValue(groups);
 
-      await service.listForMember(userId, UserRole.collaborator);
-
-      expect(tenantPrisma.course.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: {
-            versions: {
-              some: { assignments: { some: { userId, status: { not: 'expired' } } } },
-            },
-          },
-        }),
-      );
+      await expect(service.listForMember(userId, UserRole.collaborator)).resolves.toBe(groups);
+      expect(collaboratorCourses.listGroupedByStatus).toHaveBeenCalledWith(userId);
+      expect(tenantPrisma.course.findMany).not.toHaveBeenCalled();
     });
 
     it('rechaza a un administrador sin consultar los cursos', async () => {

@@ -7,7 +7,6 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import {
-  AssignmentStatus,
   EntityType,
   Prisma,
   ResourceStatus,
@@ -17,7 +16,9 @@ import {
 } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
-import { CourseAccessService, NO_DRAFT_MESSAGE, ReadableCourse } from './course-access.service';
+import { NO_DRAFT_MESSAGE } from './access/course-api-errors';
+import { CourseAccessService } from './access/course-access.service';
+import { ReadableCourse } from './access/course-access.types';
 import {
   CourseDetail,
   CourseEvaluation,
@@ -27,9 +28,11 @@ import {
   MyCourseList,
   PublishResponse,
 } from './course.response';
-import { recordAudit } from './course-content';
-import { Readiness, checkReadiness } from './course-readiness';
-import { effectiveStatus, effectiveStatusFilter } from './course-status';
+import { recordAudit } from './access/course-content';
+import { CollaboratorCourseGroups } from '../collaborator-courses/collaborator-course.response';
+import { CollaboratorCoursesService } from '../collaborator-courses/collaborator-courses.service';
+import { Readiness, checkReadiness } from './access/course-readiness';
+import { effectiveStatus, effectiveStatusFilter } from './access/course-status';
 import { CreateCourseDto } from './dto/create-course.dto';
 import { ListCoursesQueryDto } from './dto/list-courses-query.dto';
 import { UpdateCourseDto } from './dto/update-course.dto';
@@ -59,6 +62,7 @@ export class CoursesService {
   constructor(
     @InjectTenantPrisma() private readonly tenantPrisma: TenantPrismaClient,
     private readonly courseAccess: CourseAccessService,
+    private readonly collaboratorCourses: CollaboratorCoursesService,
   ) {}
 
   async list({ status, hasInstructor, skip, take }: ListCoursesQueryDto): Promise<CourseList> {
@@ -188,10 +192,23 @@ export class CoursesService {
     });
   }
 
+  async listForMember(
+    userId: string,
+    role: UserRole,
+  ): Promise<MyCourseList | CollaboratorCourseGroups> {
+    switch (role) {
+      case UserRole.instructor:
+        return this.listForInstructor(userId);
+      case UserRole.collaborator:
+        return this.collaboratorCourses.listGroupedByStatus(userId);
+      default:
+        throw new ForbiddenException('Solo colaboradores e instructores tienen cursos propios');
+    }
+  }
 
-  async listForMember(userId: string, role: UserRole): Promise<MyCourseList> {
+  private async listForInstructor(userId: string): Promise<MyCourseList> {
     const courses = await this.tenantPrisma.course.findMany({
-      where: this.memberCoursesFilter(userId, role),
+      where: { instructorId: userId },
       select: { id: true, title: true, versions: { select: { status: true } } },
       orderBy: { title: 'asc' },
     });
@@ -206,23 +223,6 @@ export class CoursesService {
 
   private noInstructor(): ConflictException {
     return new ConflictException('El curso no tiene instructor');
-  }
-
-  private memberCoursesFilter(userId: string, role: UserRole): Prisma.CourseWhereInput {
-    switch (role) {
-      case UserRole.instructor:
-        return { instructorId: userId };
-      case UserRole.collaborator:
-        return {
-          versions: {
-            some: {
-              assignments: { some: { userId, status: { not: AssignmentStatus.expired } } },
-            },
-          },
-        };
-      default:
-        throw new ForbiddenException('Solo colaboradores e instructores tienen cursos propios');
-    }
   }
 
   async create(

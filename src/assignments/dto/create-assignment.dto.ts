@@ -11,7 +11,8 @@ export class CreateAssignmentDto {
 
   @ApiPropertyOptional({
     format: 'date-time',
-    description: 'ISO 8601 con zona horaria',
+    description:
+      'ISO 8601 con zona horaria, al menos 24 horas en el futuro. Si el equipo ya tiene el curso, se ignora y se usa el plazo del equipo.',
     example: '2026-12-15T23:59:00-03:00',
   })
   @IsOptional()

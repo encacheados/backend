@@ -1,11 +1,18 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Patch } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiExtraModels,
+  ApiOkResponse,
+  ApiTags,
+  getSchemaPath,
+} from '@nestjs/swagger';
 import { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { ApiErrors, INVALID_TOKEN } from '../common/swagger/api-errors.decorator';
 import { ApiWorkspace } from '../common/swagger/api-workspace.decorator';
 import { CurrentRole } from '../common/tenant/current-role.decorator';
 import { SkipTenant } from '../common/tenant/skip-tenant.decorator';
+import { CollaboratorCourseGroups } from '../collaborator-courses/collaborator-course.response';
 import { MyCourseList } from '../courses/course.response';
 import { CoursesService } from '../courses/courses.service';
 import { UserRole } from '../generated/prisma/client';
@@ -16,14 +23,14 @@ import { UsersService } from '../users/users.service';
 import { UserWorkspaceSummary } from '../workspaces/workspace.response';
 import { WorkspacesService } from '../workspaces/workspaces.service';
 import { AssignmentsResponse } from '../assignments/assignment.response';
-import { AssignmentsService } from '../assignments/assignments.service';
+import { MemberAssignmentsService } from '../assignments/member-assignments.service';
 
 @ApiTags('me')
 @Controller('me')
 export class MeController {
   constructor(
     private readonly workspacesService: WorkspacesService,
-    private readonly assignmentsService: AssignmentsService,
+    private readonly memberAssignments: MemberAssignmentsService,
     private readonly coursesService: CoursesService,
     private readonly usersService: UsersService,
   ) {}
@@ -75,15 +82,26 @@ export class MeController {
   @ApiWorkspace()
   @Get('assignments')
   listAssignments(@CurrentUser() user: AuthenticatedUser): Promise<AssignmentsResponse[]> {
-    return this.assignmentsService.listForUser(user.id);
+    return this.memberAssignments.listForUser(user.id);
   }
 
   @ApiWorkspace({ 403: ['Eres admin del workspace'] })
+  @ApiExtraModels(MyCourseList, CollaboratorCourseGroups)
+  @ApiOkResponse({
+    description:
+      'Instructor: los cursos que dicta. Colaborador: sus cursos por equipo, agrupados por estado.',
+    schema: {
+      oneOf: [
+        { $ref: getSchemaPath(MyCourseList) },
+        { $ref: getSchemaPath(CollaboratorCourseGroups) },
+      ],
+    },
+  })
   @Get('courses')
   listCourses(
     @CurrentUser() user: AuthenticatedUser,
     @CurrentRole() role: UserRole,
-  ): Promise<MyCourseList> {
+  ): Promise<MyCourseList | CollaboratorCourseGroups> {
     return this.coursesService.listForMember(user.id, role);
   }
 }

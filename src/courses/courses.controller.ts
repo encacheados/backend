@@ -21,7 +21,7 @@ import { CurrentRole } from '../common/tenant/current-role.decorator';
 import { CurrentWorkspace } from '../common/tenant/current-workspace.decorator';
 import { UserRole } from '../generated/prisma/client';
 import { WorkspaceAdminGuard } from '../workspaces/workspace-admin.guard';
-import { CourseEditorGuard } from './course-editor.guard';
+import { CourseEditorGuard } from './access/course-editor.guard';
 import {
   CourseDetail,
   CourseEvaluation,
@@ -35,7 +35,7 @@ import { CreateCourseDto } from './dto/create-course.dto';
 import { AddInstructorDto } from './dto/add-instructor.dto';
 import { ListCoursesQueryDto } from './dto/list-courses-query.dto';
 import { UpdateCourseDto } from './dto/update-course.dto';
-import { COURSE_READ_ERRORS, COURSE_WRITE_ERRORS, INVALID_ROUTE_ID } from './course-api-errors';
+import { COURSE_READ_ERRORS, COURSE_WRITE_ERRORS, INVALID_ROUTE_ID } from './access/course-api-errors';
 
 @ApiTags('courses')
 @ApiWorkspace()

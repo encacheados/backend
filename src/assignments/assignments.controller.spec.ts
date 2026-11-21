@@ -1,12 +1,14 @@
 import { Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { WorkspaceAdminGuard } from '../workspaces/workspace-admin.guard';
+import { AssignableTeamsService } from './assignable-teams.service';
 import { AssignmentsController } from './assignments.controller';
 import { AssignmentsService } from './assignments.service';
 
 describe('AssignmentsController', () => {
   let controller: AssignmentsController;
   const service = { assignToTeam: jest.fn() };
+  const assignableTeams = { listByCourse: jest.fn() };
 
   const adminId = '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a';
   const workspaceId = '7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
@@ -20,7 +22,10 @@ describe('AssignmentsController', () => {
     jest.resetAllMocks();
     const moduleRef = await Test.createTestingModule({
       controllers: [AssignmentsController],
-      providers: [{ provide: AssignmentsService, useValue: service }],
+      providers: [
+        { provide: AssignmentsService, useValue: service },
+        { provide: AssignableTeamsService, useValue: assignableTeams },
+      ],
     })
       .overrideGuard(WorkspaceAdminGuard)
       .useValue({ canActivate: () => true })
@@ -52,5 +57,18 @@ describe('AssignmentsController', () => {
     expect(new Reflector().get('__guards__', AssignmentsController.prototype.create)).toEqual([
       WorkspaceAdminGuard,
     ]);
+  });
+
+  it('lista los equipos asignables delegando en el servicio', async () => {
+    const byCourse = { [dto.courseId]: [] };
+    assignableTeams.listByCourse.mockResolvedValue(byCourse);
+
+    await expect(controller.listAssignableTeams()).resolves.toBe(byCourse);
+  });
+
+  it('exige ser administrador para listar los equipos asignables', () => {
+    expect(
+      new Reflector().get('__guards__', AssignmentsController.prototype.listAssignableTeams),
+    ).toEqual([WorkspaceAdminGuard]);
   });
 });

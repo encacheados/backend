@@ -68,6 +68,11 @@
       "rut": "18171272-4"
     },
     {
+      "name": "Valentina Rojas",
+      "email": "valentina.rojas@example.com",
+      "rut": "18190001-6"
+    },
+    {
       "name": "Rodrigo Navarro",
       "email": "rodrigo.navarro@example.com",
       "rut": "18179191-8"
@@ -176,6 +181,10 @@
               "email": "felipe.herrera@example.com",
               "role": "collaborator",
               "active": false
+            },
+            {
+              "email": "valentina.rojas@example.com",
+              "role": "collaborator"
             }
           ],
           "teams": [
@@ -196,7 +205,11 @@
               "members": [
                 "diego.castillo@example.com",
                 "javiera.pizarro@example.com",
-                "sofia.vargas@example.com"
+                "sofia.vargas@example.com",
+                "matias.silva@example.com"
+              ],
+              "recentMembers": [
+                "valentina.rojas@example.com"
               ]
             },
             {
@@ -448,34 +461,6 @@
             }
           ],
           "assignments": [
-            {
-              "course": "Inducción de seguridad en obra",
-              "team": "Cuadrilla Norte",
-              "version": 1,
-              "assignedDaysAgo": 80,
-              "dueInDays": -65,
-              "progress": [
-                {
-                  "email": "jorge.fuentes@example.com",
-                  "status": "completed",
-                  "completedDaysAgo": 70
-                },
-                {
-                  "email": "daniela.contreras@example.com",
-                  "status": "completed",
-                  "completedDaysAgo": 60,
-                  "scores": [
-                    40,
-                    80
-                  ]
-                },
-                {
-                  "email": "matias.silva@example.com",
-                  "status": "expired",
-                  "completedModules": 1
-                }
-              ]
-            },
             {
               "course": "Inducción de seguridad en obra",
               "team": "Cuadrilla Norte",
@@ -992,6 +977,15 @@
                   "email": "antonia.riquelme@example.com",
                   "status": "in_progress",
                   "completedModules": 2
+                },
+                {
+                  "email": "benjamin.salinas@example.com",
+                  "status": "in_progress",
+                  "completedModules": 3,
+                  "scores": [
+                    40,
+                    55
+                  ]
                 }
               ]
             },

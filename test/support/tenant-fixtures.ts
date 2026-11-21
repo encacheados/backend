@@ -93,6 +93,7 @@ export async function deleteTenantFixtures(
   await prisma.evaluationAttempt.deleteMany({ where: inAssignments });
   await prisma.moduleProgress.deleteMany({ where: inAssignments });
   await prisma.courseAssignment.deleteMany({ where: inWorkspaces });
+  await prisma.teamCourse.deleteMany({ where: inWorkspaces });
   await prisma.questionOption.deleteMany({ where: { question: inCourses } });
   await prisma.question.deleteMany({ where: inCourses });
   await prisma.resource.deleteMany({ where: { module: inCourses } });

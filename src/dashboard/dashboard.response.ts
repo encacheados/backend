@@ -13,7 +13,8 @@ export class SummaryResponse {
   @ApiProperty({
     type: 'integer',
     nullable: true,
-    description: 'Porcentaje de asignaciones vencidas completadas a tiempo; null si no hay ninguna',
+    description:
+      'Porcentaje de asignaciones con plazo efectivo vencido completadas a tiempo; null si no hay ninguna',
   })
   compliancePercentage!: number | null;
 }
