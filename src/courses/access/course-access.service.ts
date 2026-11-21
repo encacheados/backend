@@ -1,8 +1,15 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  AssignmentFactsRow,
+  buildAssignmentFactsSelect,
+  toAssignmentFacts,
+} from '../../assignments/assignment-facts';
+import { resolveAssignmentState } from '../../assignments/assignment-state';
 import { Prisma, UserRole, VersionStatus } from '../../generated/prisma/client';
 import { InjectTenantPrisma, TenantPrismaClient } from '../../prisma/tenant-prisma';
+import { NO_COURSE_ACCESS, NO_DRAFT_MESSAGE, REVOKED_COURSE_ACCESS } from './course-api-errors';
+import { ReadableCourse } from './course-access.types';
 import { effectiveStatus } from './course-status';
-import { buildTeamAccessWhere } from '../../team-courses/team-access';
 
 const VERSION_SELECT = {
   id: true,
@@ -25,21 +32,6 @@ const COURSE_SELECT = {
 
 type CourseWithVersions = Prisma.CourseGetPayload<{ select: typeof COURSE_SELECT }>;
 
-export const NO_DRAFT_MESSAGE = 'El curso ya está publicado y no se puede editar';
-
-export interface ReadableCourse {
-  course: {
-    id: string;
-    title: string;
-    description: string | null;
-    updatedAt: Date;
-    status: VersionStatus;
-    instructor: { id: string; name: string } | null;
-  };
-  version: CourseVersionData;
-  isEditor: boolean;
-}
-
 @Injectable()
 export class CourseAccessService {
   constructor(@InjectTenantPrisma() private readonly tenantPrisma: TenantPrismaClient) {}
@@ -61,14 +53,11 @@ export class CourseAccessService {
     if (this.isCourseInstructor(course, userId, role)) {
       return this.buildEditorView(course);
     }
-    if (role !== UserRole.collaborator) {
-      throw this.createNoAccessError();
+    if (!this.isCollaborator(role)) {
+      throw new ForbiddenException(NO_COURSE_ACCESS);
     }
 
     const versionId = await this.findAccessibleVersionId(courseId, userId);
-    if (!versionId) {
-      throw this.createNoAccessError();
-    }
     return this.buildReaderView(course, versionId);
   }
 
@@ -87,6 +76,10 @@ export class CourseAccessService {
     return role === UserRole.instructor && course.instructorId === userId;
   }
 
+  private isCollaborator(role: UserRole): boolean {
+    return role === UserRole.collaborator;
+  }
+
   private buildEditorView(course: CourseWithVersions): ReadableCourse {
     const version = this.pickEditableVersion(course.versions);
     return { ...this.buildReadableContent(course, version), isEditor: true };
@@ -97,12 +90,32 @@ export class CourseAccessService {
     return findByStatus(VersionStatus.draft) ?? findByStatus(VersionStatus.published);
   }
 
-  private async findAccessibleVersionId(courseId: string, userId: string): Promise<string | null> {
-    const assignment = await this.tenantPrisma.courseAssignment.findFirst({
-      where: { userId, courseVersion: { courseId, ...buildTeamAccessWhere(userId) } },
-      select: { courseVersionId: true },
+  private async findAccessibleVersionId(courseId: string, userId: string): Promise<string> {
+    const assignments = await this.findCourseAssignments(courseId, userId);
+    const readable = this.pickReadableAssignment(assignments);
+    if (!readable) {
+      throw this.createDeniedError(assignments);
+    }
+    return readable.courseVersion.id;
+  }
+
+  private findCourseAssignments(courseId: string, userId: string): Promise<AssignmentFactsRow[]> {
+    return this.tenantPrisma.courseAssignment.findMany({
+      where: { userId, courseVersion: { courseId } },
+      select: buildAssignmentFactsSelect(userId),
     });
-    return assignment?.courseVersionId ?? null;
+  }
+
+  private pickReadableAssignment(assignments: AssignmentFactsRow[]): AssignmentFactsRow | undefined {
+    const now = new Date();
+    return assignments.find(
+      (assignment) => resolveAssignmentState(toAssignmentFacts(assignment), now).canViewMaterials,
+    );
+  }
+
+  private createDeniedError(assignments: AssignmentFactsRow[]): ForbiddenException {
+    const wasAssigned = assignments.length > 0;
+    return new ForbiddenException(wasAssigned ? REVOKED_COURSE_ACCESS : NO_COURSE_ACCESS);
   }
 
   private buildReaderView(course: CourseWithVersions, versionId: string): ReadableCourse {
@@ -128,9 +141,5 @@ export class CourseAccessService {
       },
       version,
     };
-  }
-
-  private createNoAccessError(): ForbiddenException {
-    return new ForbiddenException('No tienes acceso a este curso');
   }
 }

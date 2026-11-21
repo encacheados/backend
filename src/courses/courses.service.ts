@@ -16,7 +16,9 @@ import {
 } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
-import { CourseAccessService, NO_DRAFT_MESSAGE, ReadableCourse } from './access/course-access.service';
+import { NO_DRAFT_MESSAGE } from './access/course-api-errors';
+import { CourseAccessService } from './access/course-access.service';
+import { ReadableCourse } from './access/course-access.types';
 import {
   CourseDetail,
   CourseEvaluation,

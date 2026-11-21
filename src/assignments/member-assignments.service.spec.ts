@@ -13,6 +13,8 @@ describe('MemberAssignmentsService', () => {
   const dueAt = new Date('2026-10-31T02:59:00Z');
   const north = { id: 'team-north', name: 'Cuadrilla Norte' };
 
+  const now = new Date('2026-10-25T12:00:00Z');
+
   function assignment(
     completedModules: number,
     totalModules: number,
@@ -22,15 +24,25 @@ describe('MemberAssignmentsService', () => {
       id: BigInt(1),
       status: 'in_progress',
       startedAt,
-      _count: { moduleProgress: completedModules },
+      completedAt: null as Date | null,
+      _count: { moduleProgress: completedModules, attempts: 0 },
       courseVersion: {
         id: courseVersionId,
+        maxAttempts: 3 as number | null,
         course: { id: courseId, title: 'Protección de datos personales' },
         _count: { modules: totalModules },
         teamCourses: teamDueDates.map((date) => ({ dueAt: date, team: north })),
       },
     };
   }
+
+  beforeAll(() => {
+    jest.useFakeTimers({ now, doNotFake: ['nextTick', 'setImmediate'] });
+  });
+
+  afterAll(() => {
+    jest.useRealTimers();
+  });
 
   beforeEach(async () => {
     jest.resetAllMocks();
@@ -52,25 +64,69 @@ describe('MemberAssignmentsService', () => {
         title: 'Protección de datos personales',
         status: 'in_progress',
         startedAt,
+        completedAt: null,
         dueAt,
         progressPercentage: 50,
+        accessState: 'active',
+        canViewMaterials: true,
+        canTakeEvaluation: true,
+        completedOnTime: false,
       },
     ]);
   });
 
-  it('busca solo las asignaciones de cursos de sus equipos activos', async () => {
+  it('busca todas las asignaciones del usuario, también las de equipos que dejó', async () => {
     await service.listForUser(userId);
 
-    expect(tenantPrisma.courseAssignment.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          userId,
-          courseVersion: {
-            teamCourses: { some: { team: { members: { some: { userId, leftAt: null } } } } },
-          },
-        },
-      }),
-    );
+    const { where, select } = tenantPrisma.courseAssignment.findMany.mock.calls[0][0];
+    expect(where).toEqual({ userId });
+    expect(select.courseVersion.select.teamCourses.where).toEqual({
+      team: { members: { some: { userId, leftAt: null } } },
+    });
+  });
+
+  it('deja en solo lectura una asignación vencida sin completar', async () => {
+    const pastDue = new Date('2026-10-20T12:00:00Z');
+    tenantPrisma.courseAssignment.findMany.mockResolvedValue([assignment(1, 2, [pastDue])]);
+
+    await expect(service.listForUser(userId)).resolves.toMatchObject([
+      { accessState: 'overdue_read_only', canViewMaterials: true, canTakeEvaluation: false },
+    ]);
+  });
+
+  it('marca como revocada una asignación sin equipo activo y conserva su avance', async () => {
+    tenantPrisma.courseAssignment.findMany.mockResolvedValue([assignment(1, 2, [])]);
+
+    await expect(service.listForUser(userId)).resolves.toMatchObject([
+      {
+        dueAt: null,
+        progressPercentage: 50,
+        accessState: 'revoked',
+        canViewMaterials: false,
+        canTakeEvaluation: false,
+      },
+    ]);
+  });
+
+  it('informa si se completó después del plazo', async () => {
+    const completedAt = new Date('2026-11-01T12:00:00Z');
+    tenantPrisma.courseAssignment.findMany.mockResolvedValue([
+      { ...assignment(2, 2), status: 'completed', completedAt },
+    ]);
+
+    await expect(service.listForUser(userId)).resolves.toMatchObject([
+      { completedAt, completedOnTime: false, accessState: 'active', canTakeEvaluation: false },
+    ]);
+  });
+
+  it('impide rendir la evaluación si se agotaron los intentos', async () => {
+    const row = assignment(1, 2);
+    row._count.attempts = 3;
+    tenantPrisma.courseAssignment.findMany.mockResolvedValue([row]);
+
+    await expect(service.listForUser(userId)).resolves.toMatchObject([
+      { accessState: 'active', canTakeEvaluation: false },
+    ]);
   });
 
   it('usa el plazo efectivo: el más lejano entre sus equipos', async () => {
@@ -101,12 +157,24 @@ describe('MemberAssignmentsService', () => {
     expect(result.map(({ assignmentId }) => assignmentId)).toEqual(['3', '2', '1']);
   });
 
+  it('deja las revocadas al final aunque tengan menos plazo', async () => {
+    tenantPrisma.courseAssignment.findMany.mockResolvedValue([
+      { ...assignment(0, 2, []), id: BigInt(1) },
+      { ...assignment(0, 2, [null]), id: BigInt(2) },
+      { ...assignment(0, 2, [dueAt]), id: BigInt(3) },
+    ]);
+
+    const result = await service.listForUser(userId);
+
+    expect(result.map(({ assignmentId }) => assignmentId)).toEqual(['3', '2', '1']);
+  });
+
   it('cuenta solo los módulos completados para el avance', async () => {
     await service.listForUser(userId);
 
     const { select } = tenantPrisma.courseAssignment.findMany.mock.calls[0][0];
-    expect(select._count).toEqual({
-      select: { moduleProgress: { where: { completedAt: { not: null } } } },
+    expect(select._count.select.moduleProgress).toEqual({
+      where: { completedAt: { not: null } },
     });
   });
 
