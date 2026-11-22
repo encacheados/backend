@@ -5,6 +5,7 @@ import { CourseCompletionService } from './course-completion.service';
 describe('CourseCompletionService', () => {
   let service: CourseCompletionService;
   const tx = {
+    $queryRaw: jest.fn(),
     courseAssignment: { findUniqueOrThrow: jest.fn(), updateMany: jest.fn() },
   };
   const client = tx as unknown as Prisma.TransactionClient;
@@ -40,6 +41,21 @@ describe('CourseCompletionService', () => {
       providers: [CourseCompletionService],
     }).compile();
     service = moduleRef.get(CourseCompletionService);
+  });
+
+  it('bloquea la asignación con FOR NO KEY UPDATE antes de leer el avance', async () => {
+    tx.courseAssignment.findUniqueOrThrow.mockResolvedValue(progress({}));
+
+    await service.tryComplete(client, assignmentId);
+
+    const [sqlParts, lockedId] = tx.$queryRaw.mock.calls[0];
+    const [lockOrder] = tx.$queryRaw.mock.invocationCallOrder;
+    const [readOrder] = tx.courseAssignment.findUniqueOrThrow.mock.invocationCallOrder;
+    expect(sqlParts.join('?')).toBe(
+      'SELECT 1 FROM course_assignments WHERE id = ? FOR NO KEY UPDATE',
+    );
+    expect(lockedId).toBe(assignmentId);
+    expect(lockOrder).toBeLessThan(readOrder);
   });
 
   it('cuenta los módulos completados y los intentos aprobados de la asignación', async () => {

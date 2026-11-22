@@ -226,6 +226,42 @@ describe('Avance del colaborador (e2e)', () => {
 
       expect(after.completedAt).toEqual(before.completedAt);
     });
+
+    describe('en paralelo', () => {
+      const rounds = Array.from({ length: 5 }, (_, round) => round);
+      const allCompleted = rounds.map(() => 'completed');
+
+      const completeInParallel = (courseId: string, moduleIds: string[], token: string) =>
+        Promise.all(moduleIds.map((id) => completeModule(courseId, id, token).expect(200)));
+
+      const runFromInProgress = async () => {
+        const { learner, course } = await enrollInNewCourse({ modules: 3 });
+        const [first, ...rest] = course.moduleIds;
+        await completeModule(course.courseId, first, learner.token).expect(200);
+        await completeInParallel(course.courseId, rest, learner.token);
+        return (await findAssignment(learner.id, course.courseId)).status;
+      };
+
+      const runFromPending = async () => {
+        const { learner, course } = await enrollInNewCourse({ modules: 2 });
+        await completeInParallel(course.courseId, course.moduleIds, learner.token);
+        return (await findAssignment(learner.id, course.courseId)).status;
+      };
+
+      const collectStatuses = async (run: () => Promise<string>) => {
+        const statuses: string[] = [];
+        for (const _round of rounds) statuses.push(await run());
+        return statuses;
+      };
+
+      it('completar los últimos módulos de un curso en curso lo deja completado', async () => {
+        await expect(collectStatuses(runFromInProgress)).resolves.toEqual(allCompleted);
+      }, 30_000);
+
+      it('completar todos los módulos desde pending responde 200 y lo deja completado', async () => {
+        await expect(collectStatuses(runFromPending)).resolves.toEqual(allCompleted);
+      }, 30_000);
+    });
   });
 
   describe('acceso', () => {

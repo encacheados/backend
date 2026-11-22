@@ -18,12 +18,17 @@ type CompletionRow = Prisma.CourseAssignmentGetPayload<{ select: typeof COMPLETI
 @Injectable()
 export class CourseCompletionService {
   async tryComplete(tx: Prisma.TransactionClient, assignmentId: bigint): Promise<boolean> {
+    await this.lockAssignment(tx, assignmentId);
     const progress = await this.findCompletionProgress(tx, assignmentId);
     if (this.isAlreadyCompleted(progress)) return true;
     if (!this.meetsCompletionRule(progress)) return false;
 
     await this.markCompleted(tx, assignmentId);
     return true;
+  }
+
+  private async lockAssignment(tx: Prisma.TransactionClient, assignmentId: bigint): Promise<void> {
+    await tx.$queryRaw`SELECT 1 FROM course_assignments WHERE id = ${assignmentId} FOR NO KEY UPDATE`;
   }
 
   private async findCompletionProgress(
