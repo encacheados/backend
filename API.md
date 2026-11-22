@@ -710,6 +710,23 @@ Cada asignación completada tiene un certificado. Se emite al completar el curso
 - `courseTitle` y el nombre de la persona se copian al emitir. Si después se renombra el curso o la persona, el certificado conserva los datos originales.
 - El PDF no se guarda: se genera en cada descarga con esos datos, el nombre actual del workspace, la fecha en hora de Chile y el id del certificado.
 
+**Contenido del PDF:** una página A4 horizontal con este texto:
+
+```text
+CERTIFICADO
+DE FINALIZACIÓN
+
+Otorgado a:
+{nombre}
+Agradecemos su participación
+Por haber completado el curso "{curso}", realizado como parte
+del programa de formación de {workspace}.
+
+{fecha} · ID: {id}
+```
+
+Si el nombre o el texto del curso son largos, se reduce su tamaño hasta que quepan. El nombre ocupa una línea y el texto del curso, hasta tres. Solo si no caben con el tamaño mínimo se cortan con `…`. En el texto del curso se acorta el título o el workspace, para conservar el resto de la frase. El certificado siempre tiene una página.
+
 Las tres rutas muestran solo los certificados del usuario autenticado en el workspace del header. Un colaborador revocado sigue viendo y descargando los suyos. Un miembro desactivado no puede entrar al workspace, así que no ve ninguno.
 
 **Nombre de archivo (`fileName`):** el título del curso sin tildes, en minúsculas, solo con letras `a-z`, números y guiones, con hasta 80 caracteres y la extensión `.pdf`. Si no queda ningún carácter válido, es `certificado.pdf`. Por ejemplo, `Inducción a Seguridad` queda como `induccion-a-seguridad.pdf`.
