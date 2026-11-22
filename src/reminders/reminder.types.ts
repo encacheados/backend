@@ -8,8 +8,6 @@ export interface ReminderRunResult {
   failed: number;
 }
 
-export type SendOutcome = keyof ReminderRunResult;
-
 export interface Recipient {
   userId: string;
   status: UserStatus;
@@ -31,6 +29,11 @@ export interface ReminderGroup {
   workspace: ReminderCandidate['workspace'];
   recipient: Recipient;
   reminders: PendingReminder[];
+}
+
+export interface ClaimedDelivery {
+  id: bigint;
+  assignmentId: bigint;
 }
 
 export interface ReminderMailCourse {

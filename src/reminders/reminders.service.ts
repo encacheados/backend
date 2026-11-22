@@ -6,16 +6,17 @@ import {
 } from '../assignments/assignment-facts';
 import { AssignmentStatus, UserStatus } from '../generated/prisma/client';
 import { MailService } from '../mail/mail.service';
-import { isPrismaError, PrismaErrorCode } from '../prisma/prisma-errors';
 import { PrismaService } from '../prisma/prisma.service';
+import { groupRemindersByRecipient } from './reminder-grouping';
 import { pickReminderKind } from './reminder-selection';
 import { buildReminderMail, DEFAULT_REMINDERS_TIMEZONE } from './reminder-templates';
 import {
+  ClaimedDelivery,
   PendingReminder,
   Recipient,
   ReminderCandidate,
+  ReminderGroup,
   ReminderRunResult,
-  SendOutcome,
 } from './reminder.types';
 
 @Injectable()
@@ -28,12 +29,11 @@ export class RemindersService {
   ) {}
 
   async runOnce(now: Date = new Date()): Promise<ReminderRunResult> {
-    const result: ReminderRunResult = { sent: 0, skipped: 0, failed: 0 };
     const candidates = await this.findCandidateAssignments();
-    for (const candidate of candidates) {
-      const reminder = toPendingReminder(candidate, now);
-      if (!reminder) continue;
-      result[await this.deliver(reminder)] += 1;
+    const reminders = toPendingReminders(candidates, now);
+    const result: ReminderRunResult = { sent: 0, skipped: 0, failed: 0 };
+    for (const group of groupRemindersByRecipient(reminders)) {
+      addToResult(result, await this.deliver(group));
     }
     this.logger.log(`Recordatorios: ${JSON.stringify(result)}`);
     return result;
@@ -65,55 +65,80 @@ export class RemindersService {
     });
   }
 
-  private async deliver(reminder: PendingReminder): Promise<SendOutcome> {
-    const deliveryId = await this.claimDelivery(reminder);
-    if (deliveryId === null) return 'skipped';
+  private async deliver(group: ReminderGroup): Promise<ReminderRunResult> {
+    const deliveries = await this.claimDeliveries(group);
+    const skipped = group.reminders.length - deliveries.length;
+    if (deliveries.length === 0) return { sent: 0, skipped, failed: 0 };
     try {
-      await this.send(reminder);
-      return 'sent';
+      await this.send(keepClaimedReminders(group, deliveries));
+      return { sent: 1, skipped, failed: 0 };
     } catch (error) {
-      await this.releaseDelivery(deliveryId);
-      this.logger.error(
-        `No se pudo enviar el aviso ${reminder.kind} de la asignación ${reminder.assignment.id}: ${(error as Error).message}`,
-      );
-      return 'failed';
+      this.logSendFailure(deliveries, error);
+      await this.releaseDeliveries(deliveries);
+      return { sent: 0, skipped, failed: 1 };
     }
   }
 
-  private async claimDelivery(reminder: PendingReminder): Promise<bigint | null> {
-    try {
-      const delivery = await this.prisma.reminderDelivery.create({
-        data: {
-          workspaceId: reminder.workspace.id,
-          userId: reminder.recipient.userId,
-          assignmentId: reminder.assignment.id,
-          kind: reminder.kind,
-          dueAt: reminder.dueAt,
-        },
-        select: { id: true },
-      });
-      return delivery.id;
-    } catch (error) {
-      if (isPrismaError(error, PrismaErrorCode.UniqueConstraint)) return null;
-      throw error;
-    }
+  private claimDeliveries({ workspace, recipient, reminders }: ReminderGroup) {
+    return this.prisma.reminderDelivery.createManyAndReturn({
+      data: reminders.map(({ assignment, kind, dueAt }) => ({
+        workspaceId: workspace.id,
+        userId: recipient.userId,
+        assignmentId: assignment.id,
+        kind,
+        dueAt,
+      })),
+      skipDuplicates: true,
+      select: { id: true, assignmentId: true },
+    });
   }
 
-  private async releaseDelivery(id: bigint): Promise<void> {
-    await this.prisma.reminderDelivery.delete({ where: { id } });
+  private async releaseDeliveries(deliveries: ClaimedDelivery[]): Promise<void> {
+    await this.prisma.reminderDelivery.deleteMany({
+      where: { id: { in: deliveries.map(({ id }) => id) } },
+    });
   }
 
-  private async send({ kind, dueAt, workspace, recipient, assignment }: PendingReminder) {
+  private async send({ workspace, recipient, reminders }: ReminderGroup): Promise<void> {
     const mail = buildReminderMail(
       {
         name: recipient.user.name,
         workspaceName: workspace.name,
-        courses: [{ kind, courseTitle: assignment.courseVersion.course.title, dueAt }],
+        courses: reminders.map(({ kind, dueAt, assignment }) => ({
+          kind,
+          dueAt,
+          courseTitle: assignment.courseVersion.course.title,
+        })),
       },
       process.env.REMINDERS_TIMEZONE || DEFAULT_REMINDERS_TIMEZONE,
     );
     await this.mail.send({ to: recipient.user.email, ...mail });
   }
+
+  private logSendFailure(deliveries: ClaimedDelivery[], error: unknown): void {
+    const assignmentIds = deliveries.map(({ assignmentId }) => assignmentId).join(', ');
+    this.logger.error(
+      `No se pudo enviar el recordatorio de las asignaciones ${assignmentIds}: ${(error as Error).message}`,
+    );
+  }
+}
+
+function toPendingReminders(candidates: ReminderCandidate[], now: Date): PendingReminder[] {
+  return candidates
+    .map((candidate) => toPendingReminder(candidate, now))
+    .filter((reminder) => reminder !== null);
+}
+
+function keepClaimedReminders(group: ReminderGroup, deliveries: ClaimedDelivery[]): ReminderGroup {
+  const claimedIds = new Set(deliveries.map(({ assignmentId }) => assignmentId));
+  const reminders = group.reminders.filter(({ assignment }) => claimedIds.has(assignment.id));
+  return { ...group, reminders };
+}
+
+function addToResult(result: ReminderRunResult, outcome: ReminderRunResult): void {
+  result.sent += outcome.sent;
+  result.skipped += outcome.skipped;
+  result.failed += outcome.failed;
 }
 
 function toPendingReminder(candidate: ReminderCandidate, now: Date): PendingReminder | null {
