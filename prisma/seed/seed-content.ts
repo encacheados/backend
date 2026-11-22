@@ -7,7 +7,7 @@ import {
   UserStatus,
   VersionStatus,
 } from '../../src/generated/prisma/client';
-import { buildTargetCounts } from '../../src/audits/audit-snapshot';
+import { buildSnapshot } from '../../src/audits/audit-snapshot';
 import type { StorageService } from '../../src/storage/storage.service';
 import { samplePdf } from './sample-pdf';
 import {
@@ -505,24 +505,35 @@ async function seedAudit(
     select: { userId: true, status: true, completedAt: true },
   });
 
-  const { dueAt } = teamCourse;
+  const team = {
+    id: teamId,
+    name: spec.team,
+    dueAt: teamCourse.dueAt,
+    memberIds: members.map(({ userId }) => userId),
+  };
+  const snapshot = buildSnapshot(
+    [team],
+    new Map(assignments.map((assignment) => [assignment.userId, assignment])),
+    ctx.now,
+  );
+  const [{ counts }] = snapshot.teams;
 
   await tx.complianceAudit.create({
     data: {
       workspaceId,
       auditorId,
       createdById: scope.authorId,
-      capturedAt: ctx.now,
-      uniqueMemberCount: new Set(assignments.map(({ userId }) => userId)).size,
+      capturedAt: snapshot.capturedAt,
+      uniqueMemberCount: snapshot.uniqueMemberCount,
       targets: {
         create: {
           teamId,
-          teamName: spec.team,
+          teamName: team.name,
           courseId: version.courseId,
           courseVersionId: version.id,
           courseTitle: spec.course,
-          dueAt,
-          ...buildTargetCounts(assignments, dueAt, ctx.now),
+          dueAt: team.dueAt,
+          ...counts,
         },
       },
     },

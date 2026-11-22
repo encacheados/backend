@@ -29,7 +29,7 @@ import {
   MyCourseList,
   PublishResponse,
 } from './course.response';
-import { recordAudit } from './access/course-content';
+import { recordAudit } from '../common/audit-events/record-audit';
 import { CollaboratorCourseGroups } from '../collaborator-courses/collaborator-course.response';
 import { CollaboratorCoursesService } from '../collaborator-courses/collaborator-courses.service';
 import { Readiness, checkReadiness } from './access/course-readiness';
