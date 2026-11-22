@@ -7,6 +7,7 @@ import {
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -22,6 +23,7 @@ import { CourseEditorGuard } from '../access/course-editor.guard';
 import { QuestionResponse } from './course-question.response';
 import { CourseQuestionsService } from './course-questions.service';
 import { CreateQuestionDto } from './dto/create-question.dto';
+import { UpdateQuestionsDto } from './dto/update-questions.dto';
 import { CONCURRENT_CHANGE, COURSE_READ_ERRORS, COURSE_WRITE_ERRORS } from '../access/course-api-errors';
 
 @ApiTags('questions')
@@ -58,6 +60,27 @@ export class CourseQuestionsController {
     @Body() dto: CreateQuestionDto,
   ): Promise<QuestionResponse> {
     return this.questionsService.create(workspaceId, user.id, courseId, dto);
+  }
+
+  @ApiWorkspaceErrors(
+    mergeCauses(COURSE_WRITE_ERRORS, {
+      400: [
+        'Una pregunta tiene menos de 2 o más de 10 alternativas, o no exactamente una correcta',
+        'Un id de pregunta viene repetido o algún campo no cumple sus reglas',
+      ],
+      404: ['Alguna pregunta no existe o no es del borrador de este curso'],
+      409: [CONCURRENT_CHANGE],
+    }),
+  )
+  @Patch()
+  @UseGuards(CourseEditorGuard)
+  update(
+    @CurrentWorkspace() workspaceId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('courseId', ParseUUIDPipe) courseId: string,
+    @Body() dto: UpdateQuestionsDto,
+  ): Promise<QuestionResponse[]> {
+    return this.questionsService.update(workspaceId, user.id, courseId, dto);
   }
 
   @ApiWorkspaceErrors(

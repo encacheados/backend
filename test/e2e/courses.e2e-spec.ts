@@ -9,6 +9,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
+import { QuestionResponse } from '../../src/courses/questions/course-question.response';
 import { VersionStatus } from '../../src/generated/prisma/client';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { LocalStorageService } from '../../src/storage/local-storage.service';
@@ -314,6 +315,42 @@ describe('Edición de cursos (e2e)', () => {
       expect(modules.body.map(({ id }: { id: string }) => id)).toEqual([moduleId]);
       const remaining = await call('get', `/courses/${courseId}/questions`, 'instructorA').expect(200);
       expect(remaining.body).toEqual([]);
+    });
+
+    it('edita varias preguntas a la vez y solo reemplaza las opciones que cambiaron', async () => {
+      const path = `/courses/${courseId}/questions`;
+      const { body: first } = await call('post', path, 'instructorA').send(question).expect(201);
+      const { body: second } = await call('post', path, 'instructorA').send(question).expect(201);
+      const toInput = ({ id, prompt, options }: QuestionResponse) => ({
+        id,
+        prompt,
+        options: options.map(({ content, isCorrect }) => ({ content, isCorrect })),
+      });
+      const changedOptions = [
+        { content: 'Nueva correcta', isCorrect: true },
+        { content: 'Nueva incorrecta', isCorrect: false },
+      ];
+
+      const { body } = await call('patch', path, 'instructorA')
+        .send({
+          questions: [
+            { ...toInput(first), prompt: 'Enunciado editado' },
+            { ...toInput(second), options: changedOptions },
+          ],
+        })
+        .expect(200);
+
+      expect(body).toEqual([
+        { ...first, prompt: 'Enunciado editado' },
+        {
+          ...second,
+          options: changedOptions.map((option) => ({ ...option, id: expect.any(String) })),
+        },
+      ]);
+      await call('patch', path, 'adminA').send({ questions: [toInput(first)] }).expect(403);
+      await call('patch', path, 'instructorA')
+        .send({ questions: [{ ...toInput(first), id: randomUUID() }] })
+        .expect(404);
     });
 
     it('borrar un módulo con archivo también borra el archivo', async () => {

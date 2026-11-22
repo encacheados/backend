@@ -12,8 +12,14 @@ function prismaError(code: string): Prisma.PrismaClientKnownRequestError {
 describe('CourseQuestionsService', () => {
   let service: CourseQuestionsService;
   const tx = {
-    question: { aggregate: jest.fn(), create: jest.fn(), delete: jest.fn() },
-    questionOption: { deleteMany: jest.fn() },
+    question: {
+      aggregate: jest.fn(),
+      create: jest.fn(),
+      delete: jest.fn(),
+      findMany: jest.fn(),
+      update: jest.fn(),
+    },
+    questionOption: { deleteMany: jest.fn(), createMany: jest.fn() },
     course: { findUniqueOrThrow: jest.fn() },
     auditEvent: { create: jest.fn() },
   };
@@ -159,6 +165,142 @@ describe('CourseQuestionsService', () => {
       courseAccess.findDraft.mockRejectedValue(error);
 
       await expect(service.create(workspaceId, userId, courseId, dto)).rejects.toBe(error);
+      expect(tenantPrisma.$transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('update', () => {
+    const otherId = '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e';
+    const other = {
+      id: otherId,
+      prompt: '¿Qué hace GROUP BY?',
+      position: 2,
+      options: [
+        { id: 'o-3', content: 'Agrupa filas', isCorrect: true },
+        { id: 'o-4', content: 'Ordena filas', isCorrect: false },
+      ],
+    };
+    const asInput = ({ id, prompt, options }: typeof stored) => ({
+      id,
+      prompt,
+      options: options.map(({ content, isCorrect }) => ({ content, isCorrect })),
+    });
+
+    beforeEach(() => {
+      tx.question.findMany.mockResolvedValue([stored, other]);
+    });
+
+    it('no escribe nada si ninguna pregunta cambió', async () => {
+      const result = await service.update(workspaceId, userId, courseId, {
+        questions: [asInput(stored), asInput(other)],
+      });
+
+      expect(result).toEqual([
+        { ...stored, courseId },
+        { ...other, courseId },
+      ]);
+      expect(tx.question.update).not.toHaveBeenCalled();
+      expect(tx.questionOption.deleteMany).not.toHaveBeenCalled();
+      expect(tx.questionOption.createMany).not.toHaveBeenCalled();
+      expect(tx.auditEvent.create).not.toHaveBeenCalled();
+      expect(tx.question.findMany).toHaveBeenCalledTimes(1);
+      expect(tx.question.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { courseVersionId: draft.id } }),
+      );
+    });
+
+    it('si solo cambia el enunciado, actualiza el prompt sin tocar las opciones', async () => {
+      await service.update(workspaceId, userId, courseId, {
+        questions: [{ ...asInput(stored), prompt: 'Nuevo enunciado' }, asInput(other)],
+      });
+
+      expect(tx.question.update).toHaveBeenCalledTimes(1);
+      expect(tx.question.update).toHaveBeenCalledWith({
+        where: { id: questionId },
+        data: { prompt: 'Nuevo enunciado' },
+      });
+      expect(tx.questionOption.deleteMany).not.toHaveBeenCalled();
+      expect(tx.questionOption.createMany).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['cambia el contenido', [{ content: 'WHERE!', isCorrect: false }, { content: 'HAVING', isCorrect: true }]],
+      ['cambia la correcta', [{ content: 'WHERE', isCorrect: true }, { content: 'HAVING', isCorrect: false }]],
+      ['cambia el orden', [{ content: 'HAVING', isCorrect: true }, { content: 'WHERE', isCorrect: false }]],
+      ['agrega una opción', [...asInput(stored).options, { content: 'LIMIT', isCorrect: false }]],
+    ])('si %s, reemplaza las opciones en orden 1..n', async (_case, options) => {
+      await service.update(workspaceId, userId, courseId, {
+        questions: [{ ...asInput(stored), options }, asInput(other)],
+      });
+
+      expect(tx.question.update).not.toHaveBeenCalled();
+      expect(tx.questionOption.deleteMany).toHaveBeenCalledWith({ where: { questionId } });
+      expect(tx.questionOption.createMany).toHaveBeenCalledWith({
+        data: options.map(({ content, isCorrect }, index) => ({
+          questionId,
+          content,
+          isCorrect,
+          position: index + 1,
+        })),
+      });
+      expect(tx.questionOption.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+        tx.questionOption.createMany.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('registra un evento por pregunta cambiada y devuelve el estado final', async () => {
+      const updated = { ...stored, prompt: 'Nuevo' };
+      tx.question.findMany
+        .mockResolvedValueOnce([stored, other])
+        .mockResolvedValueOnce([updated, other]);
+
+      const result = await service.update(workspaceId, userId, courseId, {
+        questions: [{ ...asInput(stored), prompt: 'Nuevo' }, asInput(other)],
+      });
+
+      expect(tx.auditEvent.create).toHaveBeenCalledTimes(1);
+      expect(tx.auditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          description: 'Pregunta editada en curso "Bases de datos"',
+        }),
+      });
+      expect(result).toEqual([
+        { ...updated, courseId },
+        { ...other, courseId },
+      ]);
+    });
+
+    it('responde 404 sin escribir nada si una pregunta no es del borrador', async () => {
+      const unknownId = '9f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a';
+
+      await expect(
+        service.update(workspaceId, userId, courseId, {
+          questions: [{ ...asInput(stored), prompt: 'Nuevo' }, { ...asInput(other), id: unknownId }],
+        }),
+      ).rejects.toThrow(
+        new NotFoundException(`No existe una pregunta con id ${unknownId} en este curso`),
+      );
+      expect(tx.question.update).not.toHaveBeenCalled();
+      expect(tx.auditEvent.create).not.toHaveBeenCalled();
+    });
+
+    it('responde 409 si otro cambio choca con las posiciones de las opciones', async () => {
+      tx.questionOption.createMany.mockRejectedValue(prismaError('P2002'));
+
+      await expect(
+        service.update(workspaceId, userId, courseId, {
+          questions: [{ ...asInput(stored), options: [...asInput(stored).options].reverse() }],
+        }),
+      ).rejects.toThrow(new ConflictException('Otro cambio ocurrió al mismo tiempo, reintenta'));
+    });
+
+    it('propaga el 409 si el curso no tiene borrador', async () => {
+      const error = new ConflictException('El curso ya está publicado y no se puede editar');
+      courseAccess.findDraft.mockRejectedValue(error);
+
+      await expect(
+        service.update(workspaceId, userId, courseId, { questions: [asInput(stored)] }),
+      ).rejects.toBe(error);
       expect(tenantPrisma.$transaction).not.toHaveBeenCalled();
     });
   });
