@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { TRACKING_STATES, TrackingState } from '../assignments/assignment.types';
+import { UserStatus } from '../generated/prisma/client';
 
 const COURSE_STATES = TRACKING_STATES.filter((state) => state !== 'revoked');
 
@@ -43,4 +44,56 @@ export class MeMetricsResponse {
 
   @ApiProperty({ type: [CourseMetrics], description: 'Cursos no revocados, por fecha límite' })
   courses!: CourseMetrics[];
+}
+
+export class MetricsTeam {
+  id!: string;
+  name!: string;
+}
+
+export class MetricsMember {
+  id!: string;
+  name!: string;
+
+  @ApiProperty({ enum: UserStatus })
+  status!: UserStatus;
+
+  @ApiProperty({ type: [MetricsTeam], description: 'Equipos actuales, por nombre' })
+  teams!: MetricsTeam[];
+}
+
+export class CollaboratorMetricsResponse extends MeMetricsResponse {
+  member!: MetricsMember;
+}
+
+export class TeamCourseMetrics extends MetricsSummary {
+  courseId!: string;
+  title!: string;
+
+  @ApiProperty({ type: 'integer', minimum: 0, description: 'Suma entre los integrantes' })
+  completedModules!: number;
+
+  @ApiProperty({ type: 'integer', minimum: 0, description: 'Suma entre los integrantes' })
+  totalModules!: number;
+}
+
+export class TeamMemberMetrics {
+  id!: string;
+  name!: string;
+
+  @ApiProperty({ enum: UserStatus })
+  status!: UserStatus;
+
+  summary!: MetricsSummary;
+}
+
+export class TeamMetricsResponse {
+  team!: MetricsTeam;
+  summary!: MetricsSummary;
+
+  @ApiProperty({ type: [TeamCourseMetrics], description: 'Cursos del equipo, por título' })
+  courses!: TeamCourseMetrics[];
+
+  @ApiProperty({ type: [TeamMemberMetrics], description: 'Colaboradores activos, por nombre' })
+  members!: TeamMemberMetrics[];
 }
