@@ -1,5 +1,10 @@
 import { ReminderKind } from '../generated/prisma/client';
-import { ReminderMail, ReminderMailData } from './reminder.types';
+import {
+  FormattedCourse,
+  ReminderMail,
+  ReminderMailCourse,
+  ReminderMailData,
+} from './reminder.types';
 
 export const DEFAULT_REMINDERS_TIMEZONE = 'America/Santiago';
 
@@ -10,25 +15,69 @@ const SUBJECTS: Record<ReminderKind, (courseTitle: string, dueDate: string) => s
 };
 
 export function buildReminderMail(
-  kind: ReminderKind,
   data: ReminderMailData,
   timeZone: string = DEFAULT_REMINDERS_TIMEZONE,
 ): ReminderMail {
-  const dueDate = formatDueDate(data.dueAt, timeZone);
-  const paragraphs = [`Hola ${data.name}:`, ...buildBody(data, dueDate)];
+  const courses = data.courses.map((course) => toFormattedCourse(course, timeZone));
+  const hasSingleCourse = courses.length === 1;
+  return hasSingleCourse ? buildSingleMail(data, courses[0]) : buildDigestMail(data, courses);
+}
+
+function toFormattedCourse(course: ReminderMailCourse, timeZone: string): FormattedCourse {
   return {
-    subject: SUBJECTS[kind](data.courseTitle, dueDate),
-    text: paragraphs.join('\n\n'),
-    html: paragraphs.map((paragraph) => `<p>${escapeHtml(paragraph)}</p>`).join('\n'),
+    kind: course.kind,
+    title: course.courseTitle,
+    dueDate: formatDueDate(course.dueAt, timeZone),
   };
 }
 
-function buildBody(data: ReminderMailData, dueDate: string): string[] {
-  const course = `"${data.courseTitle}" de ${data.workspaceName}`;
-  return [
-    `El curso ${course} vence el ${dueDate}.`,
+function buildSingleMail(data: ReminderMailData, course: FormattedCourse): ReminderMail {
+  const paragraphs = [
+    greeting(data),
+    `El curso "${course.title}" de ${data.workspaceName} vence el ${course.dueDate}.`,
     'Complétalo antes de esa fecha para poder rendir la evaluación.',
   ];
+  return {
+    subject: SUBJECTS[course.kind](course.title, course.dueDate),
+    text: paragraphs.join('\n\n'),
+    html: paragraphs.map(renderParagraph).join('\n'),
+  };
+}
+
+function buildDigestMail(data: ReminderMailData, courses: FormattedCourse[]): ReminderMail {
+  const intro = `Estos cursos de ${data.workspaceName} están por vencer:`;
+  const closing = 'Complétalos antes de esas fechas para poder rendir la evaluación.';
+  const items = courses.map(describeCourse);
+  return {
+    subject: `Tienes ${courses.length} cursos por vencer, el primero el ${courses[0].dueDate}`,
+    text: [greeting(data), intro, items.map((item) => `- ${item}`).join('\n'), closing].join(
+      '\n\n',
+    ),
+    html: [
+      renderParagraph(greeting(data)),
+      renderParagraph(intro),
+      renderList(items),
+      renderParagraph(closing),
+    ].join('\n'),
+  };
+}
+
+function greeting({ name }: ReminderMailData): string {
+  return `Hola ${name}:`;
+}
+
+function describeCourse({ kind, title, dueDate }: FormattedCourse): string {
+  const urgency = kind === ReminderKind.due_in_1_day ? ' (queda menos de un día)' : '';
+  return `"${title}": vence el ${dueDate}${urgency}`;
+}
+
+function renderParagraph(value: string): string {
+  return `<p>${escapeHtml(value)}</p>`;
+}
+
+function renderList(items: string[]): string {
+  const rows = items.map((item) => `<li>${escapeHtml(item)}</li>`).join('');
+  return `<ul>${rows}</ul>`;
 }
 
 function formatDueDate(dueAt: Date, timeZone: string): string {

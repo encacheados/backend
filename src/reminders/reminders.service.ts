@@ -105,12 +105,10 @@ export class RemindersService {
 
   private async send({ kind, dueAt, workspace, recipient, assignment }: PendingReminder) {
     const mail = buildReminderMail(
-      kind,
       {
         name: recipient.user.name,
-        courseTitle: assignment.courseVersion.course.title,
-        dueAt,
         workspaceName: workspace.name,
+        courses: [{ kind, courseTitle: assignment.courseVersion.course.title, dueAt }],
       },
       process.env.REMINDERS_TIMEZONE || DEFAULT_REMINDERS_TIMEZONE,
     );

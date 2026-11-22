@@ -33,11 +33,22 @@ export interface ReminderGroup {
   reminders: PendingReminder[];
 }
 
-export interface ReminderMailData {
-  name: string;
+export interface ReminderMailCourse {
+  kind: ReminderKind;
   courseTitle: string;
   dueAt: Date;
+}
+
+export interface FormattedCourse {
+  kind: ReminderKind;
+  title: string;
+  dueDate: string;
+}
+
+export interface ReminderMailData {
+  name: string;
   workspaceName: string;
+  courses: ReminderMailCourse[];
 }
 
 export type ReminderMail = Omit<MailMessage, 'to'>;
