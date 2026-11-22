@@ -14,3 +14,9 @@ export interface CompletionProgress {
   questionsCount: number;
   passedAttempts: number;
 }
+
+export interface CompletionResult {
+  completed: boolean;
+  completedModules: number;
+  totalModules: number;
+}

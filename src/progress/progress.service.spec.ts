@@ -7,9 +7,8 @@ import { ProgressService } from './progress.service';
 describe('ProgressService', () => {
   let service: ProgressService;
   const tx = {
-    moduleProgress: { upsert: jest.fn(), updateMany: jest.fn(), count: jest.fn() },
+    moduleProgress: { upsert: jest.fn(), updateMany: jest.fn() },
     courseAssignment: { updateMany: jest.fn() },
-    module: { count: jest.fn() },
   };
   const courseCompletion = { tryComplete: jest.fn() };
   const tenantPrisma = {
@@ -146,9 +145,11 @@ describe('ProgressService', () => {
 
   describe('completeModule', () => {
     beforeEach(() => {
-      tx.moduleProgress.count.mockResolvedValue(1);
-      tx.module.count.mockResolvedValue(2);
-      courseCompletion.tryComplete.mockResolvedValue(false);
+      courseCompletion.tryComplete.mockResolvedValue({
+        completed: false,
+        completedModules: 1,
+        totalModules: 2,
+      });
     });
 
     it('crea el progreso si no existía y marca completedAt solo si estaba vacío', async () => {
@@ -180,18 +181,17 @@ describe('ProgressService', () => {
       expect(courseCompletion.tryComplete).toHaveBeenCalledWith(tx, BigInt(1));
     });
 
-    it('responde el avance de la versión asignada y si el curso quedó completado', async () => {
-      courseCompletion.tryComplete.mockResolvedValue(true);
-      tx.moduleProgress.count.mockResolvedValue(2);
+    it('responde el avance y si el curso quedó completado con el resultado de tryComplete', async () => {
+      courseCompletion.tryComplete.mockResolvedValue({
+        completed: true,
+        completedModules: 2,
+        totalModules: 2,
+      });
 
       await expect(service.completeModule(userId, courseId, moduleId)).resolves.toEqual({
         progressPercentage: 100,
         courseCompleted: true,
       });
-      expect(tx.moduleProgress.count).toHaveBeenCalledWith({
-        where: { assignmentId: BigInt(1), completedAt: { not: null } },
-      });
-      expect(tx.module.count).toHaveBeenCalledWith({ where: { courseVersionId: currentVersionId } });
     });
 
     it('responde 403 si el curso venció sin completarse', async () => {

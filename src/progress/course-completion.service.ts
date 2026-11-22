@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { AssignmentStatus, Prisma } from '../generated/prisma/client';
-import { CompletionProgress } from './progress.types';
+import { CompletionProgress, CompletionResult } from './progress.types';
 
 const COMPLETION_SELECT = {
   status: true,
@@ -17,14 +17,12 @@ type CompletionRow = Prisma.CourseAssignmentGetPayload<{ select: typeof COMPLETI
 
 @Injectable()
 export class CourseCompletionService {
-  async tryComplete(tx: Prisma.TransactionClient, assignmentId: bigint): Promise<boolean> {
+  async tryComplete(tx: Prisma.TransactionClient, assignmentId: bigint): Promise<CompletionResult> {
     await this.lockAssignment(tx, assignmentId);
     const progress = await this.findCompletionProgress(tx, assignmentId);
-    if (this.isAlreadyCompleted(progress)) return true;
-    if (!this.meetsCompletionRule(progress)) return false;
-
-    await this.markCompleted(tx, assignmentId);
-    return true;
+    const completed = await this.completeIfEligible(tx, assignmentId, progress);
+    const { completedModules, totalModules } = progress;
+    return { completed, completedModules, totalModules };
   }
 
   private async lockAssignment(tx: Prisma.TransactionClient, assignmentId: bigint): Promise<void> {
@@ -50,6 +48,18 @@ export class CourseCompletionService {
       questionsCount: courseVersion._count.questions,
       passedAttempts: _count.attempts,
     };
+  }
+
+  private async completeIfEligible(
+    tx: Prisma.TransactionClient,
+    assignmentId: bigint,
+    progress: CompletionProgress,
+  ): Promise<boolean> {
+    if (this.isAlreadyCompleted(progress)) return true;
+    if (!this.meetsCompletionRule(progress)) return false;
+
+    await this.markCompleted(tx, assignmentId);
+    return true;
   }
 
   private isAlreadyCompleted({ status }: CompletionProgress): boolean {

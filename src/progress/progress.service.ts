@@ -12,7 +12,7 @@ import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma'
 import { CourseCompletionService } from './course-completion.service';
 import { ModuleCompletionResponse } from './module-completion.response';
 import { MODULE_NOT_IN_COURSE, OVERDUE_READ_ONLY } from './progress-api-errors';
-import { LearnerAssignment } from './progress.types';
+import { CompletionResult, LearnerAssignment } from './progress.types';
 
 @Injectable()
 export class ProgressService {
@@ -45,10 +45,20 @@ export class ProgressService {
       await this.markModuleStarted(tx, assignment.id, moduleId);
       await this.markModuleCompleted(tx, assignment.id, moduleId);
       await this.markAssignmentStarted(tx, assignment.id);
-      const courseCompleted = await this.courseCompletion.tryComplete(tx, assignment.id);
-      const progressPercentage = await this.calculateProgress(tx, assignment);
-      return { progressPercentage, courseCompleted };
+      const result = await this.courseCompletion.tryComplete(tx, assignment.id);
+      return this.buildModuleCompletion(result);
     });
+  }
+
+  private buildModuleCompletion({
+    completed,
+    completedModules,
+    totalModules,
+  }: CompletionResult): ModuleCompletionResponse {
+    return {
+      progressPercentage: calculateProgressPercentage(completedModules, totalModules),
+      courseCompleted: completed,
+    };
   }
 
   private async findLearnerAssignment(userId: string, courseId: string): Promise<LearnerAssignment> {
@@ -132,16 +142,5 @@ export class ProgressService {
       where: { id: assignmentId, status: AssignmentStatus.pending },
       data: { status: AssignmentStatus.in_progress, startedAt: new Date() },
     });
-  }
-
-  private async calculateProgress(
-    tx: Prisma.TransactionClient,
-    { id, courseVersionId }: LearnerAssignment,
-  ): Promise<number> {
-    const [completedModules, totalModules] = await Promise.all([
-      tx.moduleProgress.count({ where: { assignmentId: id, completedAt: { not: null } } }),
-      tx.module.count({ where: { courseVersionId } }),
-    ]);
-    return calculateProgressPercentage(completedModules, totalModules);
   }
 }
