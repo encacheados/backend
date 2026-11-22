@@ -172,6 +172,7 @@ El backend publica el contrato en formato OpenAPI y una página de Swagger UI pa
 | `GET` | [`/api/courses/{courseId}`](#get-apicoursescourseid) | Token + workspace + instructor asignado o colaborador asignado |
 | `PATCH` | [`/api/courses/{courseId}`](#patch-apicoursescourseid) | Token + workspace + instructor asignado |
 | `GET` | [`/api/courses/{courseId}/evaluation`](#get-apicoursescourseidevaluation) | Token + workspace + instructor asignado o colaborador asignado |
+| `POST` | [`/api/courses/{courseId}/evaluation/attempts`](#post-apicoursescourseidevaluationattempts) | Token + workspace + colaborador asignado |
 | `POST` | [`/api/courses/{courseId}/publish`](#post-apicoursescourseidpublish) | Token + workspace + instructor asignado |
 | `GET` | [`/api/courses/{courseId}/modules`](#get-apicoursescourseidmodules) | Token + workspace + instructor asignado o colaborador asignado |
 | `POST` | [`/api/courses/{courseId}/modules`](#post-apicoursescourseidmodules) | Token + workspace + instructor asignado |
@@ -977,6 +978,66 @@ Datos de la evaluación final.
 | `passingScore` | number | Puntaje de aprobación, entre 0 y 100. Es el mismo campo que se envía en el `PATCH`. |
 
 **Errores:** solo los [de la sección](#edición-de-cursos).
+
+### `POST /api/courses/{courseId}/evaluation/attempts`
+
+El colaborador rinde la evaluación: envía una alternativa por cada pregunta y el backend la corrige en el momento. Cada envío consume un intento, apruebe o no. Las preguntas se obtienen de [`GET .../questions`](#get-apicoursescourseidquestions), que no muestra cuál es la correcta.
+
+**Requisitos**
+- Ser colaborador con el curso asignado y estar en un equipo activo que lo tenga.
+- Tener todos los módulos completos.
+- No haber aprobado antes, que el plazo no haya vencido y que queden intentos.
+
+**Body**
+
+| Campo | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `answers` | array | Sí | Una respuesta por **cada** pregunta de la evaluación, sin repetir pregunta. |
+| `answers[].questionId` | uuid | Sí | Una pregunta del curso. |
+| `answers[].optionId` | uuid | Sí | Una alternativa de esa pregunta. |
+
+```json
+{
+  "answers": [
+    { "questionId": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", "optionId": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e" }
+  ]
+}
+```
+
+**Respuesta `201 Created`**
+
+```json
+{
+  "attemptNumber": 1,
+  "score": 66.67,
+  "passed": true,
+  "passingScore": 60,
+  "attemptsLeft": 2
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `attemptNumber` | number | Número de este intento (1, 2, 3...). |
+| `score` | number | Porcentaje de respuestas correctas, con 2 decimales. |
+| `passed` | boolean | `true` si `score >= passingScore`. Al aprobar, el curso queda completado. |
+| `attemptsLeft` | number \| null | Intentos que quedan, o `null` si no hay límite. |
+
+No se informa cuáles respuestas estaban correctas, y las respuestas elegidas no se guardan: solo el puntaje.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Debes responder cada pregunta de la evaluación exactamente una vez` | Falta una pregunta o viene una que no es del curso. |
+| `400` | `La alternativa <optionId> no es de la pregunta <questionId>` | La alternativa no corresponde a esa pregunta. |
+| `400` | `["answers no puede responder dos veces la misma pregunta", ...]` | Pregunta repetida o algún campo no cumple sus reglas. |
+| `403` | `No tienes acceso a este curso` | No es colaborador o no tiene el curso asignado. |
+| `403` | `Ya no tienes acceso a este curso` | Tuvo el curso, pero ya no está en un equipo activo que lo tenga. |
+| `409` | `Debes completar todos los módulos antes de rendir la evaluación` | Le falta completar algún módulo. |
+| `409` | `Ya aprobaste la evaluación de este curso` | Ya aprobó en un intento anterior. |
+| `409` | `El plazo del curso venció; ya no puedes rendir la evaluación` | Pasó la fecha límite del curso. |
+| `409` | `No te quedan intentos para rendir la evaluación` | Usó todos los intentos permitidos. |
 
 ### `POST /api/courses/{courseId}/publish`
 

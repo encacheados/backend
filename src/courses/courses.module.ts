@@ -3,6 +3,8 @@ import { CollaboratorCoursesModule } from '../collaborator-courses/collaborator-
 import { PrismaModule } from '../prisma/prisma.module';
 import { ResourcesModule } from '../resources/resources.module';
 import { CourseAccessService } from './access/course-access.service';
+import { CourseAttemptsController } from './attempts/course-attempts.controller';
+import { CourseAttemptsService } from './attempts/course-attempts.service';
 import { CourseModulesController } from './modules/course-modules.controller';
 import { CourseModulesService } from './modules/course-modules.service';
 import { CourseQuestionsController } from './questions/course-questions.controller';
@@ -12,8 +14,19 @@ import { CoursesService } from './courses.service';
 
 @Module({
   imports: [PrismaModule, ResourcesModule, CollaboratorCoursesModule],
-  controllers: [CoursesController, CourseModulesController, CourseQuestionsController],
-  providers: [CoursesService, CourseAccessService, CourseModulesService, CourseQuestionsService],
+  controllers: [
+    CoursesController,
+    CourseModulesController,
+    CourseQuestionsController,
+    CourseAttemptsController,
+  ],
+  providers: [
+    CoursesService,
+    CourseAccessService,
+    CourseModulesService,
+    CourseQuestionsService,
+    CourseAttemptsService,
+  ],
   exports: [CoursesService],
 })
 export class CoursesModule {}
