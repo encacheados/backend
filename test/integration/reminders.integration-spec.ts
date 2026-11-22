@@ -88,6 +88,23 @@ describe('Recordatorios por correo (integración con DB)', () => {
 
   const mailsTo = (email: string) => mail.sent.filter(({ to }) => to === email);
 
+  const courseTitleOf = async (courseVersionId: string) => {
+    const version = await prisma.courseVersion.findUniqueOrThrow({
+      where: { id: courseVersionId },
+      select: { course: { select: { title: true } } },
+    });
+    return version.course.title;
+  };
+
+  const createDueCourses = async (workspaceId: string, userId: string, count: number) => {
+    const titles: string[] = [];
+    for (let index = 0; index < count; index += 1) {
+      const { courseVersionId } = await createDueCourse(workspaceId, userId);
+      titles.push(await courseTitleOf(courseVersionId));
+    }
+    return titles;
+  };
+
   const deliveriesOf = (userId: string) =>
     prisma.reminderDelivery.findMany({
       where: { userId },
@@ -187,5 +204,90 @@ describe('Recordatorios por correo (integración con DB)', () => {
     expect(mailsTo(eli.email)).toHaveLength(2);
     const deliveries = await deliveriesOf(eli.id);
     expect(deliveries.map(({ dueAt }) => dueAt)).toEqual([expect.any(Date), newDueAt]);
+  });
+
+  describe('resumen por persona', () => {
+    it('tres cursos generan un correo y la segunda corrida no envía nada', async () => {
+      const fran = await createMember([data.workspaceA]);
+      const titles = await createDueCourses(data.workspaceA, fran.id, 3);
+
+      await reminders.runOnce();
+      await reminders.runOnce();
+
+      const mails = mailsTo(fran.email);
+      expect(mails).toHaveLength(1);
+      expect(mails[0].subject).toContain('Tienes 3 cursos por vencer');
+      titles.forEach((title) => expect(mails[0].text).toContain(title));
+      await expect(deliveriesOf(fran.id)).resolves.toHaveLength(3);
+    });
+
+    it('si después aparece un curso nuevo, el correo incluye solo ese curso', async () => {
+      const gabi = await createMember([data.workspaceA]);
+      const [firstTitle] = await createDueCourses(data.workspaceA, gabi.id, 1);
+      await reminders.runOnce();
+      mail.clear();
+
+      const [newTitle] = await createDueCourses(data.workspaceA, gabi.id, 1);
+      await reminders.runOnce();
+
+      const mails = mailsTo(gabi.email);
+      expect(mails).toHaveLength(1);
+      expect(mails[0].subject).toContain(newTitle);
+      expect(mails[0].text).not.toContain(firstTitle);
+    });
+
+    it('un curso ya avisado no se repite en el resumen siguiente', async () => {
+      const hugo = await createMember([data.workspaceA]);
+      const [notifiedTitle] = await createDueCourses(data.workspaceA, hugo.id, 1);
+      await reminders.runOnce();
+      mail.clear();
+
+      const newTitles = await createDueCourses(data.workspaceA, hugo.id, 2);
+      await reminders.runOnce();
+
+      const mails = mailsTo(hugo.email);
+      expect(mails).toHaveLength(1);
+      expect(mails[0].subject).toContain('Tienes 2 cursos por vencer');
+      newTitles.forEach((title) => expect(mails[0].text).toContain(title));
+      expect(mails[0].text).not.toContain(notifiedTitle);
+    });
+
+    it('cursos en dos workspaces generan dos correos', async () => {
+      const ines = await createMember([data.workspaceA, data.workspaceB]);
+      const [titleA] = await createDueCourses(data.workspaceA, ines.id, 1);
+      const [titleB] = await createDueCourses(data.workspaceB, ines.id, 1);
+
+      await reminders.runOnce();
+
+      const mails = mailsTo(ines.email);
+      expect(mails).toHaveLength(2);
+      expect(mails.some(({ text }) => text.includes(titleA) && text.includes(titleB))).toBe(false);
+    });
+
+    it('si falla el envío, la siguiente corrida reintenta el resumen completo', async () => {
+      const javi = await createMember([data.workspaceA]);
+      const titles = await createDueCourses(data.workspaceA, javi.id, 2);
+      const errorLog = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+      const originalSend = mail.send.bind(mail);
+      const send = jest.spyOn(mail, 'send').mockImplementation(async (message) => {
+        if (message.to === javi.email) throw new Error('SMTP caído');
+        await originalSend(message);
+      });
+
+      await reminders.runOnce();
+
+      send.mockRestore();
+      errorLog.mockRestore();
+      expect(mailsTo(javi.email)).toHaveLength(0);
+      await expect(deliveriesOf(javi.id)).resolves.toEqual([]);
+
+      await reminders.runOnce();
+
+      const mails = mailsTo(javi.email);
+      expect(mails).toHaveLength(1);
+      expect(mails[0].subject).toContain('Tienes 2 cursos por vencer');
+      titles.forEach((title) => expect(mails[0].text).toContain(title));
+      await expect(deliveriesOf(javi.id)).resolves.toHaveLength(2);
+    });
   });
 });
