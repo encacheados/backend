@@ -1,10 +1,20 @@
 import PDFDocument from 'pdfkit';
 import { drawCertificateBackground } from './certificate-background';
 import { loadCertificateFonts } from './certificate-fonts';
-import { CertificatePdfData, TextStyle } from './certificates.types';
+import {
+  CertificatePdfData,
+  CourseTextParts,
+  FittedTextStyle,
+  TextStyle,
+} from './certificates.types';
 
 const DESIGN_WIDTH = 2000;
 const POINTS_PER_DESIGN_PIXEL = 0.421;
+const SIZE_STEP = 2;
+const HEIGHT_TOLERANCE = 0.01;
+const MAX_TEXT_LENGTH = 300;
+const ELLIPSIS = '…';
+const BODY_BOLD_ASCENT_RATIO = 0.987;
 
 const TITLE_FONT = 'CertificateTitle';
 const BODY_FONT = 'CertificateBody';
@@ -36,12 +46,13 @@ const AWARDED_STYLE: TextStyle = {
   top: 600,
   width: 1100,
 };
-const HOLDER_STYLE: TextStyle = {
+const HOLDER_STYLE: FittedTextStyle = {
   font: BODY_BOLD_FONT,
   size: 100,
+  minSize: 40,
   color: BLACK,
   top: 680,
-  width: 1200,
+  width: 1240,
 };
 const THANKS_STYLE: TextStyle = {
   font: BODY_FONT,
@@ -50,13 +61,14 @@ const THANKS_STYLE: TextStyle = {
   top: 850,
   width: 1200,
 };
-const COURSE_STYLE: TextStyle = {
+const COURSE_STYLE: FittedTextStyle = {
   font: BODY_FONT,
   size: 40,
+  minSize: 30,
   color: BLACK,
   top: 935,
   width: 1240,
-  maxLines: 2,
+  maxLines: 3,
 };
 const FOOTER_STYLE: TextStyle = {
   font: BODY_FONT,
@@ -67,7 +79,7 @@ const FOOTER_STYLE: TextStyle = {
 };
 
 const HOLDER_LINE_TOP = 825;
-const HOLDER_LINE_WIDTH = 960;
+const HOLDER_LINE_WIDTH = 1240;
 const HOLDER_LINE_THICKNESS = 3;
 
 const ISSUE_DATE_FORMAT = new Intl.DateTimeFormat('es-CL', {
@@ -113,8 +125,18 @@ function drawHeading(doc: PDFKit.PDFDocument): void {
 
 function drawHolder(doc: PDFKit.PDFDocument, holderName: string): void {
   writeCentered(doc, 'Otorgado a:', AWARDED_STYLE);
-  writeCentered(doc, holderName, HOLDER_STYLE);
+  drawHolderName(doc, holderName);
   drawHolderLine(doc);
+}
+
+function drawHolderName(doc: PDFKit.PDFDocument, holderName: string): void {
+  const text = clipText(holderName);
+  const size = findFittingSize(doc, text, HOLDER_STYLE);
+  writeCentered(doc, text, { ...HOLDER_STYLE, size, top: calculateHolderTop(size) });
+}
+
+function calculateHolderTop(size: number): number {
+  return HOLDER_STYLE.top + (HOLDER_STYLE.size - size) * BODY_BOLD_ASCENT_RATIO;
 }
 
 function drawHolderLine(doc: PDFKit.PDFDocument): void {
@@ -129,10 +151,41 @@ function drawHolderLine(doc: PDFKit.PDFDocument): void {
 
 function drawCourseDetails(doc: PDFKit.PDFDocument, data: CertificatePdfData): void {
   writeCentered(doc, 'Agradecemos su participación', THANKS_STYLE);
-  writeCentered(doc, buildCourseText(data), COURSE_STYLE);
+  drawCourseText(doc, data);
 }
 
-function buildCourseText({ courseTitle, workspaceName }: CertificatePdfData): string {
+function drawCourseText(doc: PDFKit.PDFDocument, data: CertificatePdfData): void {
+  const text = buildFittingCourseText(doc, data);
+  const size = findFittingSize(doc, text, COURSE_STYLE);
+  writeCentered(doc, text, { ...COURSE_STYLE, size });
+}
+
+function buildFittingCourseText(doc: PDFKit.PDFDocument, data: CertificatePdfData): string {
+  const smallestStyle = { ...COURSE_STYLE, size: COURSE_STYLE.minSize };
+  let parts = clipCourseParts(data);
+  while (!fitsInLines(doc, buildCourseText(parts), smallestStyle)) {
+    parts = shortenLongestPart(parts);
+  }
+  return buildCourseText(parts);
+}
+
+function clipCourseParts({ courseTitle, workspaceName }: CourseTextParts): CourseTextParts {
+  return { courseTitle: clipText(courseTitle), workspaceName: clipText(workspaceName) };
+}
+
+function shortenLongestPart({ courseTitle, workspaceName }: CourseTextParts): CourseTextParts {
+  if (courseTitle.length >= workspaceName.length) {
+    return { courseTitle: shortenText(courseTitle), workspaceName };
+  }
+  return { courseTitle, workspaceName: shortenText(workspaceName) };
+}
+
+function shortenText(text: string): string {
+  const withoutEllipsis = text.endsWith(ELLIPSIS) ? text.slice(0, -1) : text;
+  return `${withoutEllipsis.slice(0, -1).trimEnd()}${ELLIPSIS}`;
+}
+
+function buildCourseText({ courseTitle, workspaceName }: CourseTextParts): string {
   return `Por haber completado el curso "${courseTitle}", realizado como parte del programa de formación de ${workspaceName}.`;
 }
 
@@ -142,6 +195,24 @@ function drawFooter(doc: PDFKit.PDFDocument, data: CertificatePdfData): void {
 
 function formatIssueDate(issuedAt: Date): string {
   return ISSUE_DATE_FORMAT.format(issuedAt);
+}
+
+function clipText(text: string): string {
+  return text.length > MAX_TEXT_LENGTH ? `${text.slice(0, MAX_TEXT_LENGTH)}${ELLIPSIS}` : text;
+}
+
+function findFittingSize(doc: PDFKit.PDFDocument, text: string, style: FittedTextStyle): number {
+  let size = style.size;
+  while (size > style.minSize && !fitsInLines(doc, text, { ...style, size })) {
+    size = Math.max(size - SIZE_STEP, style.minSize);
+  }
+  return size;
+}
+
+function fitsInLines(doc: PDFKit.PDFDocument, text: string, style: TextStyle): boolean {
+  doc.font(style.font).fontSize(toPoints(style.size));
+  const textHeight = doc.heightOfString(text, { width: toPoints(style.width) });
+  return textHeight <= calculateMaxHeight(doc, style) + HEIGHT_TOLERANCE;
 }
 
 function writeCentered(doc: PDFKit.PDFDocument, text: string, style: TextStyle): void {

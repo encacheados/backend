@@ -16,6 +16,12 @@ export interface TextStyle {
   characterSpacing?: number;
 }
 
+export interface FittedTextStyle extends TextStyle {
+  minSize: number;
+}
+
+export type CourseTextParts = Pick<CertificatePdfData, 'courseTitle' | 'workspaceName'>;
+
 export interface CertificateFonts {
   title: Buffer;
   body: Buffer;
