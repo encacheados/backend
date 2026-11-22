@@ -37,6 +37,7 @@ describe('ResourcesService', () => {
   const userId = '9d8c7b6a-5f4e-4d3c-8b2a-1f0e9d8c7b6a';
   const courseId = '5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b';
   const moduleId = '1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e';
+  const target = { workspaceId, courseId, moduleId };
   const dto = { fileName: 'Política.pdf', mimeType: 'application/pdf', sizeBytes: 2048 };
   const upload = {
     url: 'https://storage.test/subida',
@@ -65,10 +66,12 @@ describe('ResourcesService', () => {
     tenantPrisma.module.findFirst.mockResolvedValue(draftModule);
     tenantPrisma.resource.findMany.mockResolvedValue([]);
     storage.getUploadUrl.mockResolvedValue(upload);
-    storage.getDownloadUrl.mockImplementation(async (key: string) => ({
-      url: `https://storage.test/${key}`,
-      expiresAt: new Date(),
-    }));
+    storage.getDownloadUrl.mockImplementation(
+      async (key: string, _fileName: string, disposition?: string) => ({
+        url: `https://storage.test/${key}${disposition === 'inline' ? '?inline' : ''}`,
+        expiresAt: new Date(),
+      }),
+    );
     const moduleRef = await Test.createTestingModule({
       providers: [
         ResourcesService,
@@ -82,7 +85,7 @@ describe('ResourcesService', () => {
   describe('requestUpload', () => {
     it('crea el archivo en pending con una key del workspace y devuelve la URL de subida', async () => {
       await expect(
-        service.requestUpload(workspaceId, userId, courseId, moduleId, dto),
+        service.requestUpload(target, userId,dto),
       ).resolves.toEqual({ upload });
 
       const { data } = tenantPrisma.resource.create.mock.calls[0][0];
@@ -100,7 +103,7 @@ describe('ResourcesService', () => {
     });
 
     it('busca el módulo dentro del curso y del workspace', async () => {
-      await service.requestUpload(workspaceId, userId, courseId, moduleId, dto);
+      await service.requestUpload(target, userId,dto);
 
       expect(tenantPrisma.module.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -110,7 +113,7 @@ describe('ResourcesService', () => {
     });
 
     it('normaliza el nombre del archivo', async () => {
-      await service.requestUpload(workspaceId, userId, courseId, moduleId, {
+      await service.requestUpload(target, userId,{
         ...dto,
         fileName: 'C:\\fakepath\\Política.pdf',
       });
@@ -122,7 +125,7 @@ describe('ResourcesService', () => {
       tenantPrisma.module.findFirst.mockResolvedValue(null);
 
       await expect(
-        service.requestUpload(workspaceId, userId, courseId, moduleId, dto),
+        service.requestUpload(target, userId,dto),
       ).rejects.toBeInstanceOf(NotFoundException);
       expect(tenantPrisma.resource.create).not.toHaveBeenCalled();
     });
@@ -134,7 +137,7 @@ describe('ResourcesService', () => {
       });
 
       await expect(
-        service.requestUpload(workspaceId, userId, courseId, moduleId, dto),
+        service.requestUpload(target, userId,dto),
       ).rejects.toBeInstanceOf(ConflictException);
       expect(tenantPrisma.resource.create).not.toHaveBeenCalled();
     });
@@ -144,7 +147,7 @@ describe('ResourcesService', () => {
       [{ ...dto, sizeBytes: MAX_DOCUMENT_BYTES + 1 }, PayloadTooLargeException],
     ])('rechaza un archivo no permitido sin consultar la base', async (declared, exception) => {
       await expect(
-        service.requestUpload(workspaceId, userId, courseId, moduleId, declared),
+        service.requestUpload(target, userId,declared),
       ).rejects.toBeInstanceOf(exception);
       expect(tenantPrisma.module.findFirst).not.toHaveBeenCalled();
       expect(tenantPrisma.resource.create).not.toHaveBeenCalled();
@@ -158,7 +161,7 @@ describe('ResourcesService', () => {
       it('busca solo las pendientes del módulo creadas hace más de 15 minutos', async () => {
         jest.useFakeTimers().setSystemTime(new Date('2026-11-01T12:00:00Z'));
 
-        await service.requestUpload(workspaceId, userId, courseId, moduleId, dto);
+        await service.requestUpload(target, userId,dto);
 
         expect(tenantPrisma.resource.findMany).toHaveBeenCalledWith(
           expect.objectContaining({
@@ -174,7 +177,7 @@ describe('ResourcesService', () => {
       it('borra las filas y los objetos vencidos antes de crear la nueva subida', async () => {
         tenantPrisma.resource.findMany.mockResolvedValue([pending, previous]);
 
-        await service.requestUpload(workspaceId, userId, courseId, moduleId, dto);
+        await service.requestUpload(target, userId,dto);
 
         expect(tenantPrisma.resource.deleteMany).toHaveBeenCalledWith({
           where: { id: { in: [pending.id, previous.id] } },
@@ -187,7 +190,7 @@ describe('ResourcesService', () => {
       });
 
       it('no borra nada si no hay subidas vencidas', async () => {
-        await service.requestUpload(workspaceId, userId, courseId, moduleId, dto);
+        await service.requestUpload(target, userId,dto);
 
         expect(tenantPrisma.resource.deleteMany).not.toHaveBeenCalled();
         expect(storage.delete).not.toHaveBeenCalled();
@@ -200,7 +203,7 @@ describe('ResourcesService', () => {
         });
 
         await expect(
-          service.requestUpload(workspaceId, userId, courseId, moduleId, dto),
+          service.requestUpload(target, userId,dto),
         ).rejects.toBeInstanceOf(ConflictException);
         expect(tenantPrisma.resource.findMany).not.toHaveBeenCalled();
       });
@@ -208,7 +211,7 @@ describe('ResourcesService', () => {
   });
 
   describe('confirmUpload', () => {
-    const confirm = () => service.confirmUpload(workspaceId, userId, courseId, moduleId);
+    const confirm = () => service.confirmUpload(target, userId);
 
     it('pasa el archivo a ready con su md5, reemplaza el anterior y registra la auditoría', async () => {
       tenantPrisma.resource.findFirst.mockResolvedValue(pending);
@@ -220,6 +223,7 @@ describe('ResourcesService', () => {
         mimeType: 'application/pdf',
         size: 2048,
         url: `https://storage.test/${pending.storagePath}`,
+        previewUrl: `https://storage.test/${pending.storagePath}?inline`,
       });
 
       expect(tenantPrisma.resource.findFirst).toHaveBeenCalledWith(
@@ -316,11 +320,31 @@ describe('ResourcesService', () => {
         mimeType: 'application/pdf',
         size: 2048,
         url: `https://storage.test/${previous.storagePath}`,
+        previewUrl: `https://storage.test/${previous.storagePath}?inline`,
       });
       expect(tenantPrisma.resource.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({ where: { moduleId, status: 'ready' } }),
       );
       expect(storage.getDownloadUrl).toHaveBeenCalledWith(previous.storagePath, 'Anterior.pdf');
+      expect(storage.getDownloadUrl).toHaveBeenCalledWith(
+        previous.storagePath,
+        'Anterior.pdf',
+        'inline',
+      );
+    });
+
+    it('no da vista previa a un archivo de Office y firma una sola URL', async () => {
+      tenantPrisma.resource.findFirst.mockResolvedValue({
+        ...previous,
+        originalName: 'Informe.docx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      });
+
+      await expect(service.getModuleFile(moduleId)).resolves.toMatchObject({
+        url: `https://storage.test/${previous.storagePath}`,
+        previewUrl: null,
+      });
+      expect(storage.getDownloadUrl).toHaveBeenCalledTimes(1);
     });
 
     it('devuelve null si el módulo no tiene archivo listo', async () => {

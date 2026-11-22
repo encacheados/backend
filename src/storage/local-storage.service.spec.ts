@@ -57,6 +57,14 @@ describe('LocalStorageService', () => {
     });
   });
 
+  it('getDownloadUrl agrega disposition cuando se pide vista previa', async () => {
+    const { url } = await service.getDownloadUrl(key, 'Política.pdf', 'inline');
+
+    expect(url).toBe(
+      'http://api.test/api/local-storage/workspaces%2Fws%2Fresources%2Fres?name=Pol%C3%ADtica.pdf&disposition=inline',
+    );
+  });
+
   it('getUploadUrl apunta al PUT local con el Content-Type y vence en 15 minutos', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-11-01T12:00:00Z'));
 

@@ -8,6 +8,13 @@ export class FileResponse {
   size!: number;
 
   url!: string;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'URL para ver el archivo en el navegador; null si no tiene vista previa',
+  })
+  previewUrl!: string | null;
 }
 
 export class UploadUrlResponse {

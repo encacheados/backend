@@ -2,13 +2,14 @@ import { Bucket, Storage } from '@google-cloud/storage';
 import {
   DOWNLOAD_URL_EXPIRATION,
   DownloadUrl,
+  FileDisposition,
   MS_PER_SECOND,
   ObjectMetadata,
   StorageService,
   UPLOAD_URL_EXPIRATION,
   UploadUrl,
   assertValidKey,
-  attachmentDisposition,
+  contentDisposition,
 } from './storage.service';
 
 const NOT_FOUND = 404;
@@ -26,14 +27,18 @@ export class GcsStorageService extends StorageService {
     await this.bucket.file(key).save(data, { contentType, resumable: false });
   }
 
-  async getDownloadUrl(key: string, fileName: string): Promise<DownloadUrl> {
+  async getDownloadUrl(
+    key: string,
+    fileName: string,
+    disposition: FileDisposition = 'attachment',
+  ): Promise<DownloadUrl> {
     assertValidKey(key);
     const expiresAt = new Date(Date.now() + DOWNLOAD_URL_EXPIRATION * MS_PER_SECOND);
     const [url] = await this.bucket.file(key).getSignedUrl({
       version: 'v4',
       action: 'read',
       expires: expiresAt,
-      responseDisposition: attachmentDisposition(fileName),
+      responseDisposition: contentDisposition(disposition, fileName),
     });
     return { url, expiresAt };
   }

@@ -170,6 +170,7 @@ describe('Edición de cursos (e2e)', () => {
             mimeType: 'application/pdf',
             size: pdf.length,
             url: expect.stringContaining('/api/local-storage/'),
+            previewUrl: expect.stringContaining('/api/local-storage/'),
           },
         },
       ]);

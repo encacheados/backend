@@ -54,6 +54,18 @@ describe('GcsStorageService', () => {
     expect(result).toEqual({ url: 'https://storage.test/firmada', expiresAt });
   });
 
+  it('getDownloadUrl firma con inline cuando se pide vista previa', async () => {
+    file.getSignedUrl.mockResolvedValue(['https://storage.test/preview']);
+
+    await service.getDownloadUrl(key, 'Política.pdf', 'inline');
+
+    expect(file.getSignedUrl).toHaveBeenCalledWith(
+      expect.objectContaining({
+        responseDisposition: "inline; filename*=UTF-8''Pol%C3%ADtica.pdf",
+      }),
+    );
+  });
+
   it('getUploadUrl firma un PUT v4 con el contentType que vence en 15 minutos', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-11-01T12:00:00Z'));
     file.getSignedUrl.mockResolvedValue(['https://storage.test/subida']);

@@ -1461,7 +1461,8 @@ Módulos del curso, ordenados por `position`.
       "name": "module-1.pdf",
       "mimeType": "application/pdf",
       "size": 482113,
-      "url": "https://storage.googleapis.com/..."
+      "url": "https://storage.googleapis.com/...",
+      "previewUrl": "https://storage.googleapis.com/..."
     }
   }
 ]
@@ -1711,11 +1712,19 @@ Es la forma en que se devuelve el archivo de un módulo:
   "name": "Política de prevención.pdf",
   "mimeType": "application/pdf",
   "size": 482113,
-  "url": "https://storage.googleapis.com/..."
+  "url": "https://storage.googleapis.com/...",
+  "previewUrl": "https://storage.googleapis.com/..."
 }
 ```
 
-`url` es una URL firmada de descarga que dura **10 minutos**. Sirve para un link o para `<video src>`. Si vence, se vuelve a pedir el módulo.
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `url` | string | URL firmada que **descarga** el archivo con su nombre original. Úsenla en el botón "Descargar". |
+| `previewUrl` | string \| null | URL firmada que **abre** el archivo en el navegador. Úsenla en `<iframe>`, `<img>` o `<video>`. |
+
+- `previewUrl` viene en PDF, PNG, JPG, MP4 y WebM.
+- En Word, Excel y PowerPoint viene `null`, porque el navegador no los muestra. En esos casos, oculten "Ver" y dejen solo "Descargar".
+- Las dos URLs duran **10 minutos**. Si vencen, se vuelve a pedir el módulo.
 
 ### `POST /api/courses/{courseId}/modules/{moduleId}/file`
 
@@ -1784,7 +1793,7 @@ Si se confirma dos veces, la segunda devuelve el archivo actual sin cambiar nada
 
 También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 
-**En desarrollo local** (`STORAGE_DRIVER=local`), las URLs de subida y descarga apuntan al propio backend (`/api/local-storage/...`) en vez de a Cloud Storage. El flujo es el mismo y el frontend no tiene que cambiar nada.
+**En desarrollo local** (`STORAGE_DRIVER=local`), las URLs de subida y descarga apuntan al propio backend (`/api/local-storage/...`) en vez de a Cloud Storage. El flujo es el mismo y el frontend no tiene que cambiar nada. La única diferencia es que un video con `previewUrl` puede no permitir adelantar en local.
 
 ---
 

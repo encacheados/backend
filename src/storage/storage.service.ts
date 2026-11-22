@@ -16,6 +16,8 @@ export interface ObjectMetadata {
   md5?: Buffer;
 }
 
+export type FileDisposition = 'attachment' | 'inline';
+
 export const DOWNLOAD_URL_EXPIRATION = 600;
 export const UPLOAD_URL_EXPIRATION = 900;
 export const MS_PER_SECOND = 1000;
@@ -28,17 +30,25 @@ export function assertValidKey(key: string): void {
   }
 }
 
-export function attachmentDisposition(fileName: string): string {
+export function contentDisposition(disposition: FileDisposition, fileName: string): string {
   const encoded = encodeURIComponent(fileName).replace(
     /['()*]/g,
     (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
   );
-  return `attachment; filename*=UTF-8''${encoded}`;
+  return `${disposition}; filename*=UTF-8''${encoded}`;
+}
+
+export function attachmentDisposition(fileName: string): string {
+  return contentDisposition('attachment', fileName);
 }
 
 export abstract class StorageService {
   abstract save(key: string, data: Buffer, contentType: string): Promise<void>;
-  abstract getDownloadUrl(key: string, fileName: string): Promise<DownloadUrl>;
+  abstract getDownloadUrl(
+    key: string,
+    fileName: string,
+    disposition?: FileDisposition,
+  ): Promise<DownloadUrl>;
   abstract getUploadUrl(key: string, contentType: string): Promise<UploadUrl>;
   abstract getMetadata(key: string): Promise<ObjectMetadata | null>;
   abstract delete(key: string): Promise<void>;
