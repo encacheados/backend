@@ -6,6 +6,11 @@ export const CONCURRENT_CHANGE = 'Otro cambio ocurrió al mismo tiempo; basta co
 export const NO_DRAFT_MESSAGE = 'El curso ya está publicado y no se puede editar';
 export const NO_COURSE_ACCESS = 'No tienes acceso a este curso';
 export const REVOKED_COURSE_ACCESS = 'Ya no tienes acceso a este curso';
+export const ALREADY_PASSED = 'Ya aprobaste la evaluación de este curso';
+export const PAST_DUE = 'El plazo del curso venció; ya no puedes rendir la evaluación';
+export const ATTEMPTS_EXHAUSTED = 'No te quedan intentos para rendir la evaluación';
+export const MODULES_INCOMPLETE = 'Debes completar todos los módulos antes de rendir la evaluación';
+export const INCOMPLETE_ANSWERS = 'Debes responder cada pregunta de la evaluación exactamente una vez';
 
 export const COURSE_READ_ERRORS: ErrorCauses = {
   400: [INVALID_ROUTE_ID],
