@@ -162,13 +162,17 @@ El backend publica el contrato en formato OpenAPI y una página de Swagger UI pa
 | `GET` | [`/api/me/workspaces`](#get-apimeworkspaces) | Token |
 | `GET` | [`/api/me/assignments`](#get-apimeassignments) | Token + workspace |
 | `GET` | [`/api/me/courses`](#get-apimecourses) | Token + workspace + colaborador o instructor |
+| `PATCH` | [`/api/me`](#patch-apime) | Token |
+| `PATCH` | [`/api/me/password`](#patch-apimepassword) | Token |
 | `GET` | [`/api/workspaces/context`](#get-apiworkspacescontext) | Token + workspace |
 | `GET` | [`/api/workspaces/members`](#get-apiworkspacesmembers) | Token + workspace + admin |
 | `GET` | [`/api/workspaces/members/lookup`](#get-apiworkspacesmemberslookup) | Token + workspace + admin |
 | `POST` | [`/api/workspaces/members`](#post-apiworkspacesmembers) | Token + workspace + admin |
+| `DELETE` | [`/api/workspaces/members/{userId}`](#delete-apiworkspacesmembersuserid) | Token + workspace + admin |
 | `GET` | [`/api/courses`](#get-apicourses) | Token + workspace + admin |
 | `POST` | [`/api/courses`](#post-apicourses) | Token + workspace + admin |
 | `POST` | [`/api/courses/:courseId/instructor`](#post-apicoursescourseidinstructor) | Token + workspace + admin |
+| `DELETE` | [`/api/courses/:courseId/instructor`](#delete-apicoursescourseidinstructor) | Token + workspace + admin |
 | `GET` | [`/api/courses/{courseId}`](#get-apicoursescourseid) | Token + workspace + instructor asignado o colaborador asignado |
 | `PATCH` | [`/api/courses/{courseId}`](#patch-apicoursescourseid) | Token + workspace + instructor asignado |
 | `GET` | [`/api/courses/{courseId}/evaluation`](#get-apicoursescourseidevaluation) | Token + workspace + instructor asignado o colaborador asignado |
@@ -509,6 +513,79 @@ Cada grupo viene ordenado por plazo (los sin plazo al final) y luego por título
 
 También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 
+### `PATCH /api/me`
+
+Edita el nombre y el email de la cuenta del usuario autenticado. **Requiere token.** No usa `X-Workspace-Id`: la cuenta es la misma en todos los workspaces. La contraseña se cambia con [`PATCH /api/me/password`](#patch-apimepassword).
+
+**Body:** todos opcionales, pero debe venir al menos uno. Las reglas son las mismas de [`POST /api/auth/signup`](#post-apiauthsignup).
+
+| Campo | Tipo | Reglas |
+|---|---|---|
+| `name` | string | No vacío. Se le quitan los espacios de los extremos. |
+| `email` | string | Email válido y no usado por otra cuenta. Se guarda en minúsculas y es el que se usa para iniciar sesión. |
+El `rut` no se puede cambiar y la contraseña no se cambia aquí: si viene `rut` o `password`, responde `400`.
+
+```json
+{ "name": "Ana María Rojas" }
+```
+
+**Respuesta `200 OK`**
+
+Devuelve el [usuario](#modelos-compartidos) actualizado:
+
+```json
+{
+  "id": "6f1c2b9e-3a4d-4e5f-8a7b-1c2d3e4f5a6b",
+  "name": "Ana María Rojas",
+  "email": "ana.rojas@andes.example",
+  "rut": "15234567-4"
+}
+```
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Envía al menos un campo para actualizar` | El body está vacío. |
+| `400` | `["email must be an email", ...]` | Algún campo no cumple sus reglas. |
+| `400` | `["property password should not exist"]` | Se envió `rut`, `password` u otro campo no documentado. |
+| `409` | `Ya existe un usuario con ese email` | Otra cuenta ya usa ese email. |
+
+También aplican los [errores comunes de rutas protegidas](#errores-comunes).
+
+### `PATCH /api/me/password`
+
+Cambia la contraseña del usuario autenticado, pidiendo la actual. **Requiere token.** No usa `X-Workspace-Id`.
+
+**Body**
+
+| Campo | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `currentPassword` | string | Sí | La contraseña vigente. |
+| `newPassword` | string | Sí | Entre 8 y 72 caracteres, igual que en [`POST /api/auth/signup`](#post-apiauthsignup). |
+
+```json
+{
+  "currentPassword": "secreto123",
+  "newPassword": "otra-clave-123"
+}
+```
+
+**Respuesta `204 No Content`**, sin body. Desde ese momento solo sirve la contraseña nueva para iniciar sesión.
+
+Cambiar la contraseña no invalida los tokens ya emitidos: siguen sirviendo hasta que vencen.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `La contraseña actual no es correcta` | `currentPassword` no coincide. No se cambia nada. |
+| `400` | `["newPassword must be longer than or equal to 8 characters", ...]` | Falta un campo o `newPassword` no cumple sus reglas. |
+
+Una contraseña actual incorrecta responde `400` y no `401`, para que el frontend no lo confunda con una sesión vencida.
+
+También aplican los [errores comunes de rutas protegidas](#errores-comunes).
+
 ---
 
 ## Workspace activo
@@ -681,6 +758,36 @@ Devuelve el usuario agregado:
 | `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo del workspace pero no es `admin`. |
 | `404` | `No existe un usuario con ese rut` | Ninguna cuenta tiene ese RUT. |
 | `409` | `El usuario ya es miembro del workspace` | El usuario ya tiene una membresía activa en el workspace. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+### `DELETE /api/workspaces/members/{userId}`
+
+Desactiva la membresía de una persona en el workspace. **Requiere token y ser `admin` activo del workspace.** Es un borrado lógico: la membresía queda con `status: inactive` y se guarda la fecha en `deactivatedAt`. No se borra la cuenta ni el historial.
+
+- **Acceso:** desde ese momento la persona recibe `403` en las rutas del workspace y el workspace deja de aparecer en su [`GET /api/me/workspaces`](#get-apimeworkspaces). Su cuenta y sus otros workspaces no cambian.
+- **Cursos:** si la persona era instructor de cursos del workspace, esos cursos quedan sin instructor (`instructor: null`), igual que con [`DELETE /api/courses/:courseId/instructor`](#delete-apicoursescourseidinstructor). Se registra un evento por curso. Hasta que se les asigne otro instructor, nadie puede editar su borrador ni publicarlos.
+- **Reactivar:** [`POST /api/workspaces/members`](#post-apiworkspacesmembers) con su RUT reactiva la membresía con el `role` que se envíe.
+- **Repetir:** si la membresía ya estaba inactiva, responde `204` sin cambios y mantiene la fecha original.
+- **Auditoría:** cada desactivación queda registrada como evento del workspace.
+- **Reactivar no devuelve los cursos:** al reactivar a la persona, sus cursos siguen sin instructor y hay que asignárselos de nuevo.
+
+**Parámetros de ruta**
+
+| Parámetro | Tipo | Descripción |
+|---|---|---|
+| `userId` | string (UUID) | Id del usuario, el mismo `id` de [`GET /api/workspaces/members`](#get-apiworkspacesmembers). |
+
+**Respuesta `204 No Content`**, sin body.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Validation failed (uuid is expected)` | `userId` no es un UUID. |
+| `400` | `No puedes desactivar tu propia membresía` | El `userId` es el del admin que hace la solicitud. |
+| `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo del workspace pero no es `admin`. |
+| `404` | `El usuario no es miembro del workspace` | La persona no tiene membresía en este workspace, activa ni inactiva. |
 
 También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 
@@ -857,6 +964,27 @@ Asigna el instructor de un curso que aún no tiene uno, buscándolo por su RUT. 
 | `403` | `Solo se pueden agregar instructores del workspace a este cargo` | La persona del RUT no pertenece al workspace, no tiene rol `instructor` o su membresía está inactiva. |
 | `404` | `El curso o instructor seleccionado no existe` | El curso no existe, pertenece a otro workspace o ninguna cuenta tiene ese RUT. |
 | `409` | `Ya hay un instructor en este curso` | El curso ya tiene instructor, incluso si otra solicitud lo asignó al mismo tiempo. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+### `DELETE /api/courses/:courseId/instructor`
+
+Quita al instructor del curso. **Requiere token, `X-Workspace-Id` y ser `admin` activo del workspace.** Sin body.
+
+- **Qué cambia:** el curso queda sin instructor (`instructor: null` en [`GET /api/courses`](#get-apicourses)), y la acción queda registrada como evento de auditoría con el email del instructor.
+- **Qué no cambia:** la persona sigue siendo instructor activo del workspace. Pierde el acceso a este curso: deja de verlo en [`GET /api/me/courses`](#get-apimecourses) y no lo puede editar.
+- **Después:** el curso se puede asignar a otro instructor, o al mismo, con [`POST /api/courses/:courseId/instructor`](#post-apicoursescourseidinstructor). Mientras no tenga instructor, nadie puede editar su borrador ni publicarlo.
+
+**Respuesta `204 No Content`**, sin body.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Validation failed (uuid is expected)` | `courseId` no es un UUID. |
+| `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo pero no `admin`. |
+| `404` | `No existe un curso con id <courseId> en este workspace` | El curso no existe o pertenece a otro workspace. |
+| `409` | `El curso no tiene instructor` | El curso ya no tiene instructor, incluso si otra solicitud lo cambió al mismo tiempo. |
 
 También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 

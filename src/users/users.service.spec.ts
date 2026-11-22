@@ -1,4 +1,4 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import * as bcrypt from 'bcrypt';
 import { Prisma } from '../generated/prisma/client';
@@ -174,20 +174,25 @@ describe('UsersService', () => {
   });
 
   describe('update', () => {
-    it('no toca la contraseña si no viene en el DTO', async () => {
+    it('actualiza solo los datos enviados sin tocar la contraseña', async () => {
       prisma.user.update.mockResolvedValue({ ...user, name: 'Ana María' });
 
-      await service.update(id, { name: 'Ana María' });
+      await expect(service.update(id, { name: 'Ana María' })).resolves.toEqual({
+        ...user,
+        name: 'Ana María',
+      });
       expect(bcrypt.hash).not.toHaveBeenCalled();
       expect(prisma.user.update.mock.calls[0][0].data).toEqual({ name: 'Ana María' });
     });
 
-    it('re-hashea la contraseña si viene en el DTO', async () => {
-      prisma.user.update.mockResolvedValue(user);
-
-      await service.update(id, { password: 'nuevaClave1' });
-      expect(bcrypt.hash).toHaveBeenCalledWith('nuevaClave1', expect.any(Number));
-      expect(prisma.user.update.mock.calls[0][0].data).toEqual({ passHash: 'hash' });
+    it('responde 400 sin tocar la base si no viene ningún campo', async () => {
+      await expect(service.update(id, {})).rejects.toThrow(
+        new BadRequestException('Envía al menos un campo para actualizar'),
+      );
+      await expect(service.update(id, { name: undefined })).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      expect(prisma.user.update).not.toHaveBeenCalled();
     });
 
     it('responde 404 si el usuario no existe', async () => {
@@ -202,6 +207,40 @@ describe('UsersService', () => {
       await expect(service.update(id, { email: 'otro@mail.cl' })).rejects.toBeInstanceOf(
         ConflictException,
       );
+    });
+  });
+
+  describe('changePassword', () => {
+    const dto = { currentPassword: 'secreto123', newPassword: 'otra-clave-123' };
+
+    it('guarda el hash de la nueva contraseña si la actual es correcta', async () => {
+      prisma.user.findUnique.mockResolvedValue({ passHash: 'hash-actual' });
+      (bcrypt.compare as jest.Mock).mockResolvedValue(true);
+
+      await expect(service.changePassword(id, dto)).resolves.toBeUndefined();
+      expect(bcrypt.compare).toHaveBeenCalledWith('secreto123', 'hash-actual');
+      expect(bcrypt.hash).toHaveBeenCalledWith('otra-clave-123', expect.any(Number));
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id },
+        data: { passHash: 'hash' },
+      });
+    });
+
+    it('responde 400 sin cambiar nada si la contraseña actual no es correcta', async () => {
+      prisma.user.findUnique.mockResolvedValue({ passHash: 'hash-actual' });
+      (bcrypt.compare as jest.Mock).mockResolvedValue(false);
+
+      await expect(service.changePassword(id, dto)).rejects.toThrow(
+        new BadRequestException('La contraseña actual no es correcta'),
+      );
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('responde 404 si el usuario no existe', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+
+      await expect(service.changePassword(id, dto)).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.user.update).not.toHaveBeenCalled();
     });
   });
 
