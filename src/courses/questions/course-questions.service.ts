@@ -3,7 +3,8 @@ import { EntityType, Prisma, UserRole } from '../../generated/prisma/client';
 import { InjectTenantPrisma, TenantPrismaClient } from '../../prisma/tenant-prisma';
 import { CourseAccessService } from '../access/course-access.service';
 import { QuestionResponse } from './course-question.response';
-import { nextPosition, recordAudit, withConcurrentChange } from '../access/course-content';
+import { recordAudit } from '../../common/audit-events/record-audit';
+import { nextPosition, withConcurrentChange } from '../access/course-content';
 import { CreateQuestionDto, CreateQuestionOptionDto } from './dto/create-question.dto';
 import { UpdateQuestionDto, UpdateQuestionsDto } from './dto/update-questions.dto';
 

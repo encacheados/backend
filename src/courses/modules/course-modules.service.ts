@@ -4,7 +4,8 @@ import { InjectTenantPrisma, TenantPrismaClient } from '../../prisma/tenant-pris
 import { ResourcesService } from '../../resources/resources.service';
 import { CourseAccessService } from '../access/course-access.service';
 import { ModuleResponse } from './course-module.response';
-import { nextPosition, recordAudit, withConcurrentChange } from '../access/course-content';
+import { recordAudit } from '../../common/audit-events/record-audit';
+import { nextPosition, withConcurrentChange } from '../access/course-content';
 import { ModuleNameDto } from './dto/module-name.dto';
 
 const MODULE_SELECT = { id: true, title: true, position: true } satisfies Prisma.ModuleSelect;

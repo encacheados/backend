@@ -7,8 +7,7 @@ import {
   UserStatus,
   VersionStatus,
 } from '../../src/generated/prisma/client';
-import { isCompletedOnTime } from '../../src/assignments/assignment-state';
-import { isPastDue } from '../../src/assignments/due-dates';
+import { buildSnapshot } from '../../src/audits/audit-snapshot';
 import type { StorageService } from '../../src/storage/storage.service';
 import { samplePdf } from './sample-pdf';
 import {
@@ -506,31 +505,35 @@ async function seedAudit(
     select: { userId: true, status: true, completedAt: true },
   });
 
-  const { dueAt } = teamCourse;
-  const completed = assignments.filter(({ status }) => status === AssignmentStatus.completed);
-  const completedOnTime = completed.filter((a) => isCompletedOnTime({ ...a, dueAt })).length;
-  const pending = assignments.length - completed.length;
-  const overdueIncomplete = isPastDue(dueAt, ctx.now) ? pending : 0;
+  const team = {
+    id: teamId,
+    name: spec.team,
+    dueAt: teamCourse.dueAt,
+    memberIds: members.map(({ userId }) => userId),
+  };
+  const snapshot = buildSnapshot(
+    [team],
+    new Map(assignments.map((assignment) => [assignment.userId, assignment])),
+    ctx.now,
+  );
+  const [{ counts }] = snapshot.teams;
 
   await tx.complianceAudit.create({
     data: {
       workspaceId,
       auditorId,
-      capturedAt: ctx.now,
-      uniqueMemberCount: new Set(assignments.map(({ userId }) => userId)).size,
+      createdById: scope.authorId,
+      capturedAt: snapshot.capturedAt,
+      uniqueMemberCount: snapshot.uniqueMemberCount,
       targets: {
         create: {
           teamId,
-          teamName: spec.team,
+          teamName: team.name,
           courseId: version.courseId,
           courseVersionId: version.id,
           courseTitle: spec.course,
-          dueAt,
-          assigned: assignments.length,
-          completedOnTime,
-          completedLate: completed.length - completedOnTime,
-          overdueIncomplete,
-          inProgress: pending - overdueIncomplete,
+          dueAt: team.dueAt,
+          ...counts,
         },
       },
     },
