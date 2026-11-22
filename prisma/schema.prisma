@@ -455,6 +455,7 @@ model ComplianceAudit {
   workspaceId String   @map("workspace_id") @db.Uuid
   auditorId   String   @map("auditor_id") @db.Uuid
   capturedAt  DateTime @default(now()) @map("captured_at") @db.Timestamptz
+  uniqueMemberCount Int @map("unique_member_count")
 
   workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Restrict, map: "fk_compliance_audits_workspace")
   auditor   UserWorkspace @relation(fields: [auditorId, workspaceId], references: [userId, workspaceId], onDelete: Restrict, map: "fk_compliance_audits_auditor")

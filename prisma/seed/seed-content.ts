@@ -503,7 +503,7 @@ async function seedAudit(
       userId: { in: members.map(({ userId }) => userId) },
       courseVersion: { courseId: version.courseId },
     },
-    select: { status: true, completedAt: true },
+    select: { userId: true, status: true, completedAt: true },
   });
 
   const { dueAt } = teamCourse;
@@ -517,6 +517,7 @@ async function seedAudit(
       workspaceId,
       auditorId,
       capturedAt: ctx.now,
+      uniqueMemberCount: new Set(assignments.map(({ userId }) => userId)).size,
       targets: {
         create: {
           teamId,

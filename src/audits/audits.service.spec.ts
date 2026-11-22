@@ -112,6 +112,7 @@ describe('AuditsService', () => {
       tenantPrisma.complianceAudit.findFirst.mockResolvedValue({
         id: auditId,
         capturedAt,
+        uniqueMemberCount: 8,
         targets: [
           { ...north, ...safety, courseVersionId: 'version-1', dueAt, ...counts(5, 3, 0, 1, 1) },
           { ...south, ...safety, courseVersionId: 'version-1', dueAt: null, ...counts(4, 1, 1, 0, 2) },
@@ -122,6 +123,7 @@ describe('AuditsService', () => {
         id: auditId,
         capturedAt,
         aggregate: {
+          uniqueMemberCount: 8,
           summary: { assigned: 9, completedOnTime: 4, completedLate: 1, overdueIncomplete: 1, active: 3 },
           compliancePercentage: 44,
         },

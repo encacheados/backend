@@ -28,6 +28,7 @@ const AUDIT_SUMMARY_SELECT = {
 const AUDIT_DETAIL_SELECT = {
   id: true,
   capturedAt: true,
+  uniqueMemberCount: true,
   targets: {
     select: {
       teamId: true,
@@ -103,13 +104,13 @@ export class AuditsService {
     };
   }
 
-  private buildDetail({ id, capturedAt, targets }: AuditDetailRow): AuditDetail {
+  private buildDetail({ id, capturedAt, uniqueMemberCount, targets }: AuditDetailRow): AuditDetail {
     const details = targets.map((target) => this.buildTargetDetail(target));
     const summary = details.map(({ summary }) => summary).reduce(addCounts, EMPTY_COUNTS);
     return {
       id,
       capturedAt,
-      aggregate: { summary, compliancePercentage: compliancePercentage(summary) },
+      aggregate: { uniqueMemberCount, summary, compliancePercentage: compliancePercentage(summary) },
       targets: details,
     };
   }

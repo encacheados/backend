@@ -60,6 +60,12 @@ export class AuditCounts {
 
 export class AuditAggregate {
   @ApiProperty({
+    type: 'integer',
+    description: 'Personas distintas en la fotografía; quien está en varios equipos auditados cuenta una vez',
+  })
+  uniqueMemberCount!: number;
+
+  @ApiProperty({
     description:
       'Suma de los pares equipo-curso: cuenta asignaciones, por lo que alguien en dos equipos con el mismo curso cuenta dos veces',
   })

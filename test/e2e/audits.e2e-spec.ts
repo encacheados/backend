@@ -85,6 +85,7 @@ describe('Auditorías (e2e)', () => {
         workspaceId,
         auditorId,
         capturedAt,
+        uniqueMemberCount: 8,
         targets: {
           create: targets.map(({ counts = [0, 0, 0, 0, 0], dueAt = null, ...target }) => ({
             ...target,
@@ -198,6 +199,7 @@ describe('Auditorías (e2e)', () => {
         id: newerAuditId,
         capturedAt: '2026-11-21T18:30:00.000Z',
         aggregate: {
+          uniqueMemberCount: 8,
           summary: { assigned: 9, completedOnTime: 4, completedLate: 1, overdueIncomplete: 1, active: 3 },
           compliancePercentage: 44,
         },
