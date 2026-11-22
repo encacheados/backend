@@ -29,7 +29,13 @@ describe('CourseModulesService', () => {
   const moduleId = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
   const draft = { id: 'v-2' };
   const stored = { id: moduleId, title: 'Introducción', position: 1 };
-  const file = { name: 'intro.pdf', mimeType: 'application/pdf', size: 1024, url: 'https://files/intro' };
+  const file = {
+    name: 'intro.pdf',
+    mimeType: 'application/pdf',
+    size: 1024,
+    url: 'https://files/intro',
+    previewUrl: 'https://files/intro?inline',
+  };
 
   beforeEach(async () => {
     jest.resetAllMocks();

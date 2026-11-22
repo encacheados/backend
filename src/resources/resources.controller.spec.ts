@@ -38,22 +38,29 @@ describe('ResourcesController', () => {
       controller.requestUpload(workspaceId, user, courseId, moduleId, dto),
     ).resolves.toBe(response);
     expect(service.requestUpload).toHaveBeenCalledWith(
-      workspaceId,
+      { workspaceId, courseId, moduleId },
       user.id,
-      courseId,
-      moduleId,
       dto,
     );
   });
 
   it('confirma la subida delegando en el servicio', async () => {
-    const file = { name: 'Política.pdf', mimeType: 'application/pdf', size: 2048, url: 'u' };
+    const file = {
+      name: 'Política.pdf',
+      mimeType: 'application/pdf',
+      size: 2048,
+      url: 'u',
+      previewUrl: 'p',
+    };
     service.confirmUpload.mockResolvedValue(file);
 
     await expect(controller.confirmUpload(workspaceId, user, courseId, moduleId)).resolves.toBe(
       file,
     );
-    expect(service.confirmUpload).toHaveBeenCalledWith(workspaceId, user.id, courseId, moduleId);
+    expect(service.confirmUpload).toHaveBeenCalledWith(
+      { workspaceId, courseId, moduleId },
+      user.id,
+    );
   });
 
   it('propaga los errores del servicio', async () => {

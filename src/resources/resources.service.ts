@@ -2,24 +2,22 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { randomUUID } from 'node:crypto';
 import { EntityType, Prisma, ResourceStatus, VersionStatus } from '../generated/prisma/client';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
+import { isPreviewable } from '../storage/preview-types';
 import {
   MS_PER_SECOND,
+  ObjectMetadata,
   StorageService,
   UPLOAD_URL_EXPIRATION,
 } from '../storage/storage.service';
 import { CreateResourceDto } from './dto/create-resource.dto';
 import { FileResponse, UploadRequestResponse } from './resource.response';
+import {
+  FILE_SELECT,
+  ModuleFileTarget,
+  StoredFile,
+  UploadConfirmation,
+} from './resources.types';
 import { assertAllowedUpload, assertUploadMatches, normalizeFileName } from './upload-rules';
-
-const FILE_SELECT = {
-  id: true,
-  originalName: true,
-  mimeType: true,
-  sizeBytes: true,
-  storagePath: true,
-} satisfies Prisma.ResourceSelect;
-
-export type StoredFile = Prisma.ResourceGetPayload<{ select: typeof FILE_SELECT }>;
 
 @Injectable()
 export class ResourcesService {
@@ -29,19 +27,44 @@ export class ResourcesService {
   ) {}
 
   async requestUpload(
-    workspaceId: string,
+    target: ModuleFileTarget,
     userId: string,
-    courseId: string,
-    moduleId: string,
     dto: CreateResourceDto,
   ): Promise<UploadRequestResponse> {
     assertAllowedUpload(dto);
-    const module = await this.findModule(workspaceId, courseId, moduleId);
+    await this.ensureDraftModule(target);
+    await this.removeExpiredUploads(target.moduleId);
+    const storagePath = await this.createPendingFile(target, userId, dto);
+    return { upload: await this.storage.getUploadUrl(storagePath, dto.mimeType) };
+  }
+
+  private async ensureDraftModule(target: ModuleFileTarget): Promise<void> {
+    const module = await this.findModule(target);
     if (module.courseVersion.status !== VersionStatus.draft) {
       throw new ConflictException('Solo se puede cambiar el material de versiones en borrador');
     }
-    await this.removeExpiredUploads(moduleId);
+  }
 
+  private async removeExpiredUploads(moduleId: string): Promise<void> {
+    const expired = await this.findExpiredUploads(moduleId);
+    if (expired.length > 0) {
+      await this.removeFiles(expired);
+    }
+  }
+
+  private findExpiredUploads(moduleId: string): Promise<StoredFile[]> {
+    const expiredBefore = new Date(Date.now() - UPLOAD_URL_EXPIRATION * MS_PER_SECOND);
+    return this.tenantPrisma.resource.findMany({
+      where: { moduleId, status: ResourceStatus.pending, createdAt: { lt: expiredBefore } },
+      select: FILE_SELECT,
+    });
+  }
+
+  private async createPendingFile(
+    { workspaceId, moduleId }: ModuleFileTarget,
+    userId: string,
+    dto: CreateResourceDto,
+  ): Promise<string> {
     const id = randomUUID();
     const storagePath = `workspaces/${workspaceId}/resources/${id}`;
     await this.tenantPrisma.resource.create({
@@ -56,82 +79,108 @@ export class ResourcesService {
         status: ResourceStatus.pending,
       },
     });
-    return { upload: await this.storage.getUploadUrl(storagePath, dto.mimeType) };
+    return storagePath;
   }
 
-  async confirmUpload(
-    workspaceId: string,
-    userId: string,
-    courseId: string,
-    moduleId: string,
-  ): Promise<FileResponse> {
-    await this.findModule(workspaceId, courseId, moduleId);
-    const pending = await this.tenantPrisma.resource.findFirst({
+  async confirmUpload(target: ModuleFileTarget, userId: string): Promise<FileResponse> {
+    await this.findModule(target);
+    const pending = await this.findPendingFile(target.moduleId);
+    if (!pending) return this.buildCurrentFileResponse(target.moduleId);
+
+    const metadata = await this.findUploadedMetadata(pending);
+    await this.ensureUploadMatches(metadata, pending);
+    const replaced = await this.findReplacedFiles(target.moduleId, pending.id);
+    await this.publishUpload({ target, userId, pending, replaced, metadata });
+    await this.deleteObjects(replaced);
+    return this.buildFileResponse(pending);
+  }
+
+  private findPendingFile(moduleId: string): Promise<StoredFile | null> {
+    return this.tenantPrisma.resource.findFirst({
       where: { moduleId, status: ResourceStatus.pending },
       orderBy: { createdAt: 'desc' },
       select: FILE_SELECT,
     });
-    if (!pending) {
-      const current = await this.findReadyFile(moduleId);
-      if (current) return this.toFileResponse(current);
+  }
+
+  private async buildCurrentFileResponse(moduleId: string): Promise<FileResponse> {
+    const current = await this.findReadyFile(moduleId);
+    if (!current) {
       throw new ConflictException('No hay una subida pendiente para este módulo');
     }
+    return this.buildFileResponse(current);
+  }
 
+  private async findUploadedMetadata(pending: StoredFile): Promise<ObjectMetadata> {
     const metadata = await this.storage.getMetadata(pending.storagePath);
     if (!metadata) {
       throw new ConflictException('El archivo todavía no se ha subido');
     }
+    return metadata;
+  }
+
+  private async ensureUploadMatches(metadata: ObjectMetadata, pending: StoredFile): Promise<void> {
     try {
       assertUploadMatches(metadata, pending);
     } catch (error) {
       await this.removeFiles([pending]);
       throw error;
     }
+  }
 
-    const replaced = await this.tenantPrisma.resource.findMany({
-      where: { moduleId, id: { not: pending.id } },
+  private findReplacedFiles(moduleId: string, pendingId: string): Promise<StoredFile[]> {
+    return this.tenantPrisma.resource.findMany({
+      where: { moduleId, id: { not: pendingId } },
       select: FILE_SELECT,
     });
-    await this.tenantPrisma.$transaction(async (tx) => {
-      await tx.resource.deleteMany({ where: { id: { in: replaced.map(({ id }) => id) } } });
-      await tx.resource.update({
-        where: { id: pending.id },
-        data: {
-          status: ResourceStatus.ready,
-          contentHash: metadata.md5 ? new Uint8Array(metadata.md5) : null,
-        },
-      });
-      await tx.auditEvent.create({
-        data: {
-          workspaceId,
-          authorUserId: userId,
-          entityType: EntityType.module,
-          entityId: moduleId,
-          description: `Archivo "${pending.originalName}" subido al módulo`,
-        },
-      });
-    });
-    await this.deleteObjects(replaced);
+  }
 
-    return this.toFileResponse(pending);
+  private async publishUpload(confirmation: UploadConfirmation): Promise<void> {
+    await this.tenantPrisma.$transaction(async (tx) => {
+      await this.deleteReplacedRows(tx, confirmation.replaced);
+      await this.markFileReady(tx, confirmation);
+      await this.recordUploadAudit(tx, confirmation);
+    });
+  }
+
+  private async deleteReplacedRows(
+    tx: Prisma.TransactionClient,
+    replaced: StoredFile[],
+  ): Promise<void> {
+    await tx.resource.deleteMany({ where: { id: { in: replaced.map(({ id }) => id) } } });
+  }
+
+  private async markFileReady(
+    tx: Prisma.TransactionClient,
+    { pending, metadata }: UploadConfirmation,
+  ): Promise<void> {
+    await tx.resource.update({
+      where: { id: pending.id },
+      data: {
+        status: ResourceStatus.ready,
+        contentHash: metadata.md5 ? new Uint8Array(metadata.md5) : null,
+      },
+    });
+  }
+
+  private async recordUploadAudit(
+    tx: Prisma.TransactionClient,
+    { target, userId, pending }: UploadConfirmation,
+  ): Promise<void> {
+    await tx.auditEvent.create({
+      data: {
+        workspaceId: target.workspaceId,
+        authorUserId: userId,
+        entityType: EntityType.module,
+        entityId: target.moduleId,
+        description: `Archivo "${pending.originalName}" subido al módulo`,
+      },
+    });
   }
 
   async getModuleFile(moduleId: string): Promise<FileResponse | null> {
     const file = await this.findReadyFile(moduleId);
-    return file ? this.toFileResponse(file) : null;
-  }
-
-  async toFileResponse(file: StoredFile): Promise<FileResponse> {
-    const { url } = await this.storage.getDownloadUrl(file.storagePath, file.originalName);
-    return { name: file.originalName, mimeType: file.mimeType, size: file.sizeBytes, url };
-  }
-
-  async deleteByModule(moduleId: string): Promise<void> {
-    const files = await this.tenantPrisma.resource.findMany({
-      where: { moduleId },
-      select: FILE_SELECT,
-    });
-    await this.removeFiles(files);
+    return file ? this.buildFileResponse(file) : null;
   }
 
   private findReadyFile(moduleId: string): Promise<StoredFile | null> {
@@ -141,7 +190,43 @@ export class ResourcesService {
     });
   }
 
-  private async findModule(workspaceId: string, courseId: string, moduleId: string) {
+  private async buildFileResponse(file: StoredFile): Promise<FileResponse> {
+    const [{ url }, previewUrl] = await Promise.all([
+      this.storage.getDownloadUrl(file.storagePath, file.originalName),
+      this.getPreviewUrl(file),
+    ]);
+    return {
+      name: file.originalName,
+      mimeType: file.mimeType,
+      size: file.sizeBytes,
+      url,
+      previewUrl,
+    };
+  }
+
+  private async getPreviewUrl(file: StoredFile): Promise<string | null> {
+    if (!isPreviewable(file.mimeType)) return null;
+    const { url } = await this.storage.getDownloadUrl(
+      file.storagePath,
+      file.originalName,
+      'inline',
+    );
+    return url;
+  }
+
+  async deleteByModule(moduleId: string): Promise<void> {
+    const files = await this.findModuleFiles(moduleId);
+    await this.removeFiles(files);
+  }
+
+  private findModuleFiles(moduleId: string): Promise<StoredFile[]> {
+    return this.tenantPrisma.resource.findMany({
+      where: { moduleId },
+      select: FILE_SELECT,
+    });
+  }
+
+  private async findModule({ workspaceId, courseId, moduleId }: ModuleFileTarget) {
     const module = await this.tenantPrisma.module.findFirst({
       where: { id: moduleId, courseVersion: { courseId, course: { workspaceId } } },
       select: { id: true, courseVersion: { select: { status: true } } },
@@ -150,17 +235,6 @@ export class ResourcesService {
       throw new NotFoundException(`No existe un módulo con id ${moduleId} en este curso`);
     }
     return module;
-  }
-
-  private async removeExpiredUploads(moduleId: string): Promise<void> {
-    const expiredBefore = new Date(Date.now() - UPLOAD_URL_EXPIRATION * MS_PER_SECOND);
-    const expired = await this.tenantPrisma.resource.findMany({
-      where: { moduleId, status: ResourceStatus.pending, createdAt: { lt: expiredBefore } },
-      select: FILE_SELECT,
-    });
-    if (expired.length > 0) {
-      await this.removeFiles(expired);
-    }
   }
 
   private async removeFiles(files: StoredFile[]): Promise<void> {

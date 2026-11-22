@@ -42,7 +42,7 @@ export class ResourcesController {
     @Param('moduleId', ParseUUIDPipe) moduleId: string,
     @Body() dto: CreateResourceDto,
   ): Promise<UploadRequestResponse> {
-    return this.resourcesService.requestUpload(workspaceId, user.id, courseId, moduleId, dto);
+    return this.resourcesService.requestUpload({ workspaceId, courseId, moduleId }, user.id, dto);
   }
 
   @ApiWorkspaceErrors({
@@ -65,6 +65,6 @@ export class ResourcesController {
     @Param('courseId', ParseUUIDPipe) courseId: string,
     @Param('moduleId', ParseUUIDPipe) moduleId: string,
   ): Promise<FileResponse> {
-    return this.resourcesService.confirmUpload(workspaceId, user.id, courseId, moduleId);
+    return this.resourcesService.confirmUpload({ workspaceId, courseId, moduleId }, user.id);
   }
 }
