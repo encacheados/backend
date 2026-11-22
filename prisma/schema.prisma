@@ -371,6 +371,21 @@ model CourseAssignment {
   @@map("course_assignments")
 }
 
+model Certificate {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId     String   @map("workspace_id") @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  assignmentId    BigInt   @unique @map("assignment_id")
+  courseId        String   @map("course_id") @db.Uuid
+  courseVersionId String   @map("course_version_id") @db.Uuid
+  courseTitle     String   @map("course_title")
+  holderName      String   @map("holder_name")
+  issuedAt        DateTime @map("issued_at") @db.Timestamptz
+
+  @@index([userId, workspaceId, issuedAt(sort: Desc)])
+  @@map("certificates")
+}
+
 // ───────────── Progreso y evaluaciones ─────────────
 
 model ModuleProgress {

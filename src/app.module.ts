@@ -11,6 +11,8 @@ import { MeModule } from './me/me.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { ResourcesModule } from './resources/resources.module';
 import { RemindersModule } from './reminders/reminders.module';
+import { ProgressModule } from './progress/progress.module';
+import { CertificatesModule } from './certificates/certificates.module';
 
 @Module({
   imports: [
@@ -26,6 +28,8 @@ import { RemindersModule } from './reminders/reminders.module';
     DashboardModule,
     ResourcesModule,
     RemindersModule,
+    ProgressModule,
+    CertificatesModule,
   ],
 })
 export class AppModule {}
