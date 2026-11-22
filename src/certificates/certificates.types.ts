@@ -9,7 +9,11 @@ export interface CertificatePdfData {
 export interface TextStyle {
   font: string;
   size: number;
+  color: string;
+  top: number;
+  width: number;
   maxLines?: number;
+  characterSpacing?: number;
 }
 
 export interface CertificateFonts {
