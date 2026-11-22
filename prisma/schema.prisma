@@ -15,6 +15,7 @@ enum UserRole {
   instructor
   admin
   collaborator
+  auditor
 
   @@map("user_role")
 }
@@ -32,6 +33,7 @@ enum EntityType {
   module
   team
   workspace
+  auditor
 
   @@map("entity_type")
 }
@@ -92,6 +94,7 @@ model Workspace {
   teams       Team[]
   auditEvents AuditEvent[]
   courses     Course[]
+  complianceAudits ComplianceAudit[]
 
   @@index([organizationId])
   @@map("workspaces")
@@ -132,6 +135,7 @@ model UserWorkspace {
   teamCoursesMade TeamCourse[]
   reminderDeliveries ReminderDelivery[]
   coursesTaught Course[] @relation("CourseInstructor")
+  complianceAudits  ComplianceAudit[]
 
   @@id([userId, workspaceId])
   @@index([workspaceId])
@@ -150,6 +154,7 @@ model Team {
 
   members TeamUser[]
   courses TeamCourse[]
+  complianceAuditTargets ComplianceAuditTarget[]
 
   @@unique([workspaceId, name])
   // Destino de la FK compuesta desde team_users
@@ -212,6 +217,7 @@ model Course {
   instructor UserWorkspace? @relation("CourseInstructor", fields: [instructorId, workspaceId], references: [userId, workspaceId], onDelete: Restrict, map: "fk_courses_instructor")
 
   versions CourseVersion[]
+  complianceAuditTargets ComplianceAuditTarget[]
 
   @@unique([title, workspaceId])
   @@index([workspaceId])
@@ -239,6 +245,7 @@ model CourseVersion {
   questions   Question[]
   assignments CourseAssignment[]
   teamCourses TeamCourse[]
+  complianceAuditTargets ComplianceAuditTarget[]
 
   @@unique([courseId, versionNumber])
   @@unique([courseId], where: { status: "published" }, map: "course_versions_one_published_uq")
@@ -439,4 +446,51 @@ model ReminderDelivery {
   @@unique([assignmentId, kind, dueAt])
   @@index([userId, workspaceId])
   @@map("reminder_deliveries")
+}
+
+// ───────────── Auditorías de cumplimiento ─────────────
+
+model ComplianceAudit {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  auditorId   String   @map("auditor_id") @db.Uuid
+  capturedAt  DateTime @default(now()) @map("captured_at") @db.Timestamptz
+
+  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Restrict, map: "fk_compliance_audits_workspace")
+  auditor   UserWorkspace @relation(fields: [auditorId, workspaceId], references: [userId, workspaceId], onDelete: Restrict, map: "fk_compliance_audits_auditor")
+
+  targets ComplianceAuditTarget[]
+
+  @@unique([id, workspaceId], map: "compliance_audits_id_workspace_id_key")
+  @@index([workspaceId, capturedAt(sort: Desc)])
+  @@index([auditorId, workspaceId])
+  @@map("compliance_audits")
+}
+
+model ComplianceAuditTarget {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  auditId           String    @map("audit_id") @db.Uuid
+  workspaceId       String    @map("workspace_id") @db.Uuid
+  teamId            String    @map("team_id") @db.Uuid
+  courseId          String    @map("course_id") @db.Uuid
+  courseVersionId   String    @map("course_version_id") @db.Uuid
+  teamName          String    @map("team_name")
+  courseTitle       String    @map("course_title")
+  dueAt             DateTime? @map("due_at") @db.Timestamptz
+  assigned          Int
+  completedOnTime   Int       @map("completed_on_time")
+  completedLate     Int       @map("completed_late")
+  overdueIncomplete Int       @map("overdue_incomplete")
+  inProgress        Int       @map("in_progress")
+
+  audit         ComplianceAudit @relation(fields: [auditId, workspaceId], references: [id, workspaceId], onDelete: Restrict, map: "fk_compliance_audit_targets_audit")
+  team          Team            @relation(fields: [teamId, workspaceId], references: [id, workspaceId], onDelete: Restrict, map: "fk_compliance_audit_targets_team")
+  course        Course          @relation(fields: [courseId], references: [id], onDelete: Restrict, map: "fk_compliance_audit_targets_course")
+  courseVersion CourseVersion   @relation(fields: [courseVersionId], references: [id], onDelete: Restrict, map: "fk_compliance_audit_targets_course_version")
+
+  @@unique([auditId, teamId, courseId])
+  @@index([teamId, workspaceId])
+  @@index([courseId])
+  @@index([courseVersionId])
+  @@map("compliance_audit_targets")
 }
