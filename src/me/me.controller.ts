@@ -24,6 +24,8 @@ import { UserWorkspaceSummary } from '../workspaces/workspace.response';
 import { WorkspacesService } from '../workspaces/workspaces.service';
 import { AssignmentsResponse } from '../assignments/assignment.response';
 import { MemberAssignmentsService } from '../assignments/member-assignments.service';
+import { MeMetricsResponse } from '../progress/me-metrics.response';
+import { MeMetricsService } from '../progress/me-metrics.service';
 
 @ApiTags('me')
 @Controller('me')
@@ -32,6 +34,7 @@ export class MeController {
     private readonly workspacesService: WorkspacesService,
     private readonly memberAssignments: MemberAssignmentsService,
     private readonly coursesService: CoursesService,
+    private readonly meMetrics: MeMetricsService,
     private readonly usersService: UsersService,
   ) {}
 
@@ -83,6 +86,12 @@ export class MeController {
   @Get('assignments')
   listAssignments(@CurrentUser() user: AuthenticatedUser): Promise<AssignmentsResponse[]> {
     return this.memberAssignments.listForUser(user.id);
+  }
+
+  @ApiWorkspace()
+  @Get('metrics')
+  getMetrics(@CurrentUser() user: AuthenticatedUser): Promise<MeMetricsResponse> {
+    return this.meMetrics.summarizeForUser(user.id);
   }
 
   @ApiWorkspace({ 403: ['Eres admin del workspace'] })

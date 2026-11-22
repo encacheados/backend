@@ -75,7 +75,8 @@ export interface TeamCourseWindow {
 
 export const ACCESS_STATES = ['active', 'overdue_read_only', 'revoked'] as const;
 export type AccessState = (typeof ACCESS_STATES)[number];
-export type TrackingState = 'completed' | 'overdue_incomplete' | 'active' | 'revoked';
+export const TRACKING_STATES = ['completed', 'overdue_incomplete', 'active', 'revoked'] as const;
+export type TrackingState = (typeof TRACKING_STATES)[number];
 
 export interface AssignmentFacts {
   status: AssignmentStatus;

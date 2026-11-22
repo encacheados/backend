@@ -164,6 +164,9 @@ El backend publica el contrato en formato OpenAPI y una página de Swagger UI pa
 | `GET` | [`/api/me/courses`](#get-apimecourses) | Token + workspace + colaborador o instructor |
 | `PATCH` | [`/api/me`](#patch-apime) | Token |
 | `PATCH` | [`/api/me/password`](#patch-apimepassword) | Token |
+| `GET` | [`/api/me/metrics`](#get-apimemetrics) | Token + workspace |
+| `POST` | [`/api/me/courses/{courseId}/modules/{moduleId}/open`](#post-apimecoursescourseidmodulesmoduleidopen) | Token + workspace + colaborador asignado |
+| `POST` | [`/api/me/courses/{courseId}/modules/{moduleId}/complete`](#post-apimecoursescourseidmodulesmoduleidcomplete) | Token + workspace + colaborador asignado |
 | `GET` | [`/api/workspaces/context`](#get-apiworkspacescontext) | Token + workspace |
 | `GET` | [`/api/workspaces/members`](#get-apiworkspacesmembers) | Token + workspace + admin |
 | `GET` | [`/api/workspaces/members/lookup`](#get-apiworkspacesmemberslookup) | Token + workspace + admin |
@@ -585,6 +588,111 @@ Cambiar la contraseña no invalida los tokens ya emitidos: siguen sirviendo hast
 Una contraseña actual incorrecta responde `400` y no `401`, para que el frontend no lo confunda con una sesión vencida.
 
 También aplican los [errores comunes de rutas protegidas](#errores-comunes).
+
+### `GET /api/me/metrics`
+
+Métricas personales del usuario autenticado en el workspace del header: cuántos cursos tiene en cada estado y el avance de cada uno. **Requiere token y `X-Workspace-Id`.**
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "summary": { "assigned": 3, "completed": 1, "overdueIncomplete": 1, "active": 1 },
+  "courses": [
+    {
+      "courseId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+      "courseVersionId": "8a7b6c5d-4e3f-4a2b-9c1d-0e9f8a7b6c5d",
+      "assignmentId": "1",
+      "title": "Protección de datos personales",
+      "state": "overdue_incomplete",
+      "completedModules": 1,
+      "totalModules": 2,
+      "progressPercentage": 50,
+      "dueAt": "2026-10-31T02:59:00.000Z"
+    }
+  ]
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `summary` | object | Los [contadores](#modelos-compartidos) `assigned`, `completed`, `overdueIncomplete` y `active`. No cuentan las asignaciones revocadas y `assigned` es la suma de los otros tres. |
+| `courses[].courseId` | string (UUID) | Id del curso. |
+| `courses[].courseVersionId` | string (UUID) | Id de la versión asignada. |
+| `courses[].assignmentId` | string | Id de la asignación. |
+| `courses[].title` | string | Título del curso. |
+| `courses[].state` | string | [Seguimiento](#modelos-compartidos): `completed`, `overdue_incomplete` o `active`. |
+| `courses[].completedModules` | number | Módulos completados de la versión asignada. |
+| `courses[].totalModules` | number | Módulos de la versión asignada. |
+| `courses[].progressPercentage` | number | Entero de 0 a 100: `completedModules` sobre `totalModules`. `0` si la versión no tiene módulos. |
+| `courses[].dueAt` | string \| null | Plazo efectivo en ISO 8601 (UTC). `null` si no tiene plazo. |
+
+`courses` trae solo los cursos no revocados, ordenados por plazo (los sin plazo al final). Si el usuario no tiene asignaciones, devuelve los contadores en `0` y `courses: []`.
+
+**Errores:** solo los [comunes de rutas de workspace](#errores-comunes).
+
+---
+
+## Avance del colaborador
+
+El colaborador registra su avance módulo a módulo. Ambas rutas usan la asignación del usuario para el curso y exigen que el módulo sea de la versión asignada. Ninguna recibe body.
+
+| Acción | Activa | Vencida sin completar (`overdue_read_only`) | Revocada |
+|---|---|---|---|
+| Abrir un módulo | Sí | Sí | `403` |
+| Completar un módulo | Sí | `403` | `403` |
+
+**Regla de completado:** una asignación pasa a `completed` cuando tiene todos los módulos de su versión completados (y la versión tiene al menos uno) y, si la versión tiene preguntas, un intento con `passed = true`. Se evalúa al completar un módulo y al aprobar la evaluación. Una vez completada, no vuelve atrás.
+
+**Errores de la sección**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Validation failed (uuid is expected)` | `courseId` o `moduleId` no es un UUID. |
+| `403` | `No tienes acceso a este curso` | El usuario no tiene el curso asignado, o el curso no existe. |
+| `403` | `Ya no tienes acceso a este curso` | La asignación está revocada: ya no es miembro activo de ningún equipo con el curso. |
+| `404` | `El módulo no pertenece a la versión del curso que tienes asignada` | El módulo no existe o es de otra versión del curso. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+### `POST /api/me/courses/{courseId}/modules/{moduleId}/open`
+
+Registra que el colaborador abrió un módulo.
+
+- La primera vez crea el avance del módulo con su fecha de inicio. Las siguientes no cambian nada.
+- Si la asignación estaba `pending`, pasa a `in_progress` y guarda `startedAt`.
+- Se permite con la asignación vencida, para que pueda revisar el material.
+
+**Respuesta `204 No Content`**, sin body.
+
+**Errores:** solo los [de la sección](#avance-del-colaborador).
+
+### `POST /api/me/courses/{courseId}/modules/{moduleId}/complete`
+
+Marca un módulo como completado y revisa si el curso quedó completado.
+
+- Guarda la fecha de término del módulo. Si ya estaba completado, la conserva.
+- Si la asignación estaba `pending`, pasa a `in_progress`.
+- Aplica la [regla de completado](#avance-del-colaborador).
+
+**Respuesta `200 OK`**
+
+```json
+{ "progressPercentage": 100, "courseCompleted": true }
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `progressPercentage` | number | Entero de 0 a 100: módulos completados sobre módulos de la versión. |
+| `courseCompleted` | boolean | `true` si la asignación quedó completada, en esta llamada o antes. |
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `403` | `El plazo del curso venció; solo puedes revisar el material` | La asignación venció sin completarse. |
+
+También aplican los [errores de la sección](#avance-del-colaborador).
 
 ---
 
