@@ -437,14 +437,16 @@ Usa los mismos orígenes que `CORS_ORIGIN`. Si cambia la URL del frontend, hay q
 
 Una corrida diaria avisa a cada colaborador de los cursos que vencen en 7 días o menos y en 1 día o menos. No se avisa de cursos que ya vencieron. El estado de cada asignación sale de `resolveTrackingState`, la misma función del dashboard, así que el correo y el dashboard no se contradicen.
 
-**Quién recibe.** Solo miembros activos del workspace, con la asignación sin completar, con al menos un equipo activo que les dé el curso (los revocados no reciben nada) y con plazo. El plazo es el efectivo entre sus equipos, y si el curso llega por dos equipos sale un solo correo. Un usuario desactivado en un workspace sigue recibiendo los avisos de sus otros workspaces.
+**Quién recibe.** Solo miembros activos del workspace, con la asignación sin completar, con al menos un equipo activo que les dé el curso (los revocados no reciben nada) y con plazo. El plazo es el efectivo entre sus equipos, y si el curso llega por dos equipos aparece una sola vez. Un usuario desactivado en un workspace sigue recibiendo los avisos de sus otros workspaces.
 
-**Sin duplicados.** Cada aviso enviado queda en `reminder_deliveries`, con una clave única por asignación, tipo de aviso y plazo. Correr la tarea dos veces no repite correos, y si cambia el plazo se vuelve a avisar. Si el envío falla, la fila se borra y el aviso se reintenta en la próxima corrida.
+**Un correo por persona.** En cada corrida, cada persona recibe como máximo un correo por workspace, con los cursos que todavía no se le avisaron, ordenados por fecha de vencimiento. Con un solo curso, el asunto trae su nombre y su fecha; con varios, la cantidad y la primera fecha. Los workspaces no se mezclan: quien tenga cursos por vencer en dos recibe un correo de cada uno.
+
+**Sin duplicados.** Cada curso avisado queda en `reminder_deliveries`, con una clave única por asignación, tipo de aviso y plazo. Correr la tarea dos veces no repite cursos, y si cambia el plazo se vuelve a avisar. Si el envío falla, se borran las filas de todos los cursos de ese correo y el resumen se reintenta en la próxima corrida.
 
 **Cómo se dispara.**
 
 - Con `REMINDERS_ENABLED=true`, la app programa un cron interno con `REMINDERS_CRON` en `REMINDERS_TIMEZONE`.
-- `POST /api/internal/reminders/run` dispara la misma corrida a mano. Exige el header `X-Reminders-Token` con el valor de `REMINDERS_TOKEN`, no aparece en Swagger y responde `{ sent, skipped, failed }`. `skipped` cuenta los avisos que ya se habían enviado.
+- `POST /api/internal/reminders/run` dispara la misma corrida a mano. Exige el header `X-Reminders-Token` con el valor de `REMINDERS_TOKEN`, no aparece en Swagger y responde `{ sent, skipped, failed }`. `sent` y `failed` cuentan correos; `skipped` cuenta los cursos que ya se habían avisado.
 
 **Probarlo en local.** Con `MAIL_DRIVER=log` (el valor por defecto) los correos se escriben en el log y no se envían:
 
