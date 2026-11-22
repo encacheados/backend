@@ -1,4 +1,5 @@
 import { NotFoundException, PayloadTooLargeException, StreamableFile } from '@nestjs/common';
+import { HEADERS_METADATA } from '@nestjs/common/constants';
 import type { Request } from 'express';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -53,6 +54,39 @@ describe('LocalStorageController', () => {
     const file = await controller.download(key);
 
     expect(file.options.disposition).toBe("attachment; filename*=UTF-8''archivo");
+  });
+
+  it('sirve inline con su tipo un archivo con vista previa', async () => {
+    await storage.save(key, Buffer.from('hola'));
+
+    const file = await controller.download(key, 'Política.PDF', 'inline');
+
+    expect(file.options).toMatchObject({
+      type: 'application/pdf',
+      disposition: "inline; filename*=UTF-8''Pol%C3%ADtica.PDF",
+    });
+  });
+
+  it.each([
+    ['pagina.html', 'inline'],
+    ['logo.svg', 'inline'],
+    ['informe.docx', 'inline'],
+    ['guia.pdf', 'otro'],
+  ])('descarga %s cuando disposition es %s', async (fileName, disposition) => {
+    await storage.save(key, Buffer.from('hola'));
+
+    const file = await controller.download(key, fileName, disposition);
+
+    expect(file.options).toMatchObject({
+      type: 'application/octet-stream',
+      disposition: `attachment; filename*=UTF-8''${fileName}`,
+    });
+  });
+
+  it('declara nosniff en la descarga', () => {
+    const headers = Reflect.getMetadata(HEADERS_METADATA, LocalStorageController.prototype.download);
+
+    expect(headers).toContainEqual({ name: 'X-Content-Type-Options', value: 'nosniff' });
   });
 
   it('responde 404 si el archivo no existe', async () => {
