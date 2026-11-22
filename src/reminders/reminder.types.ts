@@ -27,6 +27,12 @@ export interface PendingReminder extends ReminderCandidate {
   dueAt: Date;
 }
 
+export interface ReminderGroup {
+  workspace: ReminderCandidate['workspace'];
+  recipient: Recipient;
+  reminders: PendingReminder[];
+}
+
 export interface ReminderMailData {
   name: string;
   courseTitle: string;
