@@ -2,14 +2,17 @@ import { BadRequestException, ConflictException, ForbiddenException } from '@nes
 import { Test } from '@nestjs/testing';
 import { AssignmentStatus, UserRole } from '../../generated/prisma/client';
 import { TENANT_PRISMA } from '../../prisma/tenant-prisma';
+import { CourseCompletionService } from '../../progress/course-completion.service';
+import { CourseAccessService } from '../access/course-access.service';
 import { CourseAttemptsService } from './course-attempts.service';
 
 describe('CourseAttemptsService', () => {
   let service: CourseAttemptsService;
   const tx = {
     evaluationAttempt: { create: jest.fn() },
-    courseAssignment: { findUniqueOrThrow: jest.fn(), update: jest.fn() },
+    courseAssignment: { findUniqueOrThrow: jest.fn() },
   };
+  const courseCompletion = { tryComplete: jest.fn() };
   const tenantPrisma = {
     $transaction: jest.fn(),
     courseAssignment: { findMany: jest.fn() },
@@ -92,12 +95,14 @@ describe('CourseAttemptsService', () => {
       questions,
     });
     tx.evaluationAttempt.create.mockResolvedValue({ attemptNumber: 1 });
-    tx.courseAssignment.findUniqueOrThrow.mockResolvedValue({
-      status: AssignmentStatus.pending,
-      startedAt: null,
-    });
+    tx.courseAssignment.findUniqueOrThrow.mockResolvedValue({ status: AssignmentStatus.in_progress });
     const moduleRef = await Test.createTestingModule({
-      providers: [CourseAttemptsService, { provide: TENANT_PRISMA, useValue: tenantPrisma }],
+      providers: [
+        CourseAttemptsService,
+        CourseAccessService,
+        { provide: TENANT_PRISMA, useValue: tenantPrisma },
+        { provide: CourseCompletionService, useValue: courseCompletion },
+      ],
     }).compile();
     service = moduleRef.get(CourseAttemptsService);
   });
@@ -224,16 +229,10 @@ describe('CourseAttemptsService', () => {
         },
         select: { attemptNumber: true },
       });
-      const { data } = tx.courseAssignment.update.mock.calls[0][0];
-      expect(tx.courseAssignment.update).toHaveBeenCalledWith({
-        where: { id: assignmentId },
-        data: {
-          startedAt: expect.any(Date),
-          status: AssignmentStatus.completed,
-          completedAt: expect.any(Date),
-        },
-      });
-      expect(data.completedAt).toBe(data.startedAt);
+      expect(courseCompletion.tryComplete).toHaveBeenCalledWith(tx, assignmentId);
+      expect(tx.evaluationAttempt.create.mock.invocationCallOrder[0]).toBeLessThan(
+        courseCompletion.tryComplete.mock.invocationCallOrder[0],
+      );
     });
 
     it('aprueba justo con el puntaje mínimo', async () => {
@@ -245,49 +244,34 @@ describe('CourseAttemptsService', () => {
       await expect(submit(oneCorrect)).resolves.toMatchObject({ score: 33.33, passed: true });
     });
 
-    it('si reprueba su primer intento, la asignación pasa a in_progress', async () => {
+    it('si reprueba, guarda el intento sin intentar completar el curso', async () => {
       await submit(oneCorrect);
 
-      expect(tx.courseAssignment.update).toHaveBeenCalledWith({
-        where: { id: assignmentId },
-        data: { startedAt: expect.any(Date), status: AssignmentStatus.in_progress },
-      });
-    });
-
-    it('si reprueba de nuevo, conserva startedAt y el estado', async () => {
-      const startedAt = new Date('2026-11-01T10:00:00Z');
-      tx.courseAssignment.findUniqueOrThrow.mockResolvedValue({
-        status: AssignmentStatus.in_progress,
-        startedAt,
-      });
-
-      await submit(oneCorrect);
-
-      expect(tx.courseAssignment.update).toHaveBeenCalledWith({
-        where: { id: assignmentId },
-        data: { startedAt },
-      });
+      expect(tx.evaluationAttempt.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ passed: false }) }),
+      );
+      expect(courseCompletion.tryComplete).not.toHaveBeenCalled();
     });
 
     it.each([
       [
         'otro envío ya aprobó',
-        { status: AssignmentStatus.completed, startedAt: past },
+        { status: AssignmentStatus.completed },
         1,
         'Ya aprobaste la evaluación de este curso',
       ],
       [
         'otro envío usó el último intento',
-        { status: AssignmentStatus.in_progress, startedAt: past },
+        { status: AssignmentStatus.in_progress },
         4,
         'No te quedan intentos para rendir la evaluación',
       ],
-    ])('responde 409 sin actualizar la asignación si %s al mismo tiempo', async (_case, current, attemptNumber, message) => {
+    ])('responde 409 sin completar el curso si %s al mismo tiempo', async (_case, current, attemptNumber, message) => {
       tx.courseAssignment.findUniqueOrThrow.mockResolvedValue(current);
       tx.evaluationAttempt.create.mockResolvedValue({ attemptNumber });
 
       await expect(submit()).rejects.toThrow(new ConflictException(message));
-      expect(tx.courseAssignment.update).not.toHaveBeenCalled();
+      expect(courseCompletion.tryComplete).not.toHaveBeenCalled();
     });
   });
 });

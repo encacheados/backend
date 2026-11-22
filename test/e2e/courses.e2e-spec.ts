@@ -254,9 +254,9 @@ describe('Edición de cursos (e2e)', () => {
         const blocked = await call('post', path, 'collaboratorA').send(answerWith('HAVING')).expect(409);
         expect(blocked.body.message).toBe('Debes completar todos los módulos antes de rendir la evaluación');
 
-        await prisma.moduleProgress.create({
-          data: { assignmentId: assignment.id, moduleId, completedAt: new Date() },
-        });
+        const completed = await call('post', `/me/courses/${courseId}/modules/${moduleId}/complete`, 'collaboratorA')
+          .expect(200);
+        expect(completed.body).toEqual({ progressPercentage: 100, courseCompleted: false });
 
         const failed = await call('post', path, 'collaboratorA').send(answerWith('WHERE')).expect(201);
         expect(failed.body).toEqual({
@@ -275,6 +275,9 @@ describe('Edición de cursos (e2e)', () => {
         await expect(
           prisma.courseAssignment.findUniqueOrThrow({ where: { id: assignment.id } }),
         ).resolves.toMatchObject({ status: 'completed', completedAt: expect.any(Date) });
+        await expect(
+          prisma.certificate.count({ where: { assignmentId: assignment.id } }),
+        ).resolves.toBe(1);
 
         await call('post', path, 'collaboratorA').send(answerWith('HAVING')).expect(409);
       });

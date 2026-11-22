@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { CollaboratorCoursesModule } from '../collaborator-courses/collaborator-courses.module';
 import { PrismaModule } from '../prisma/prisma.module';
+import { ProgressModule } from '../progress/progress.module';
 import { ResourcesModule } from '../resources/resources.module';
 import { CourseAccessService } from './access/course-access.service';
 import { CourseAttemptsController } from './attempts/course-attempts.controller';
@@ -13,7 +14,7 @@ import { CoursesController } from './courses.controller';
 import { CoursesService } from './courses.service';
 
 @Module({
-  imports: [PrismaModule, ResourcesModule, CollaboratorCoursesModule],
+  imports: [PrismaModule, ResourcesModule, CollaboratorCoursesModule, ProgressModule],
   controllers: [
     CoursesController,
     CourseModulesController,

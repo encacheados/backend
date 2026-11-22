@@ -90,12 +90,17 @@ export class CourseAccessService {
     return findByStatus(VersionStatus.draft) ?? findByStatus(VersionStatus.published);
   }
 
-  private async findAccessibleVersionId(courseId: string, userId: string): Promise<string> {
+  async findReadableAssignment(courseId: string, userId: string): Promise<AssignmentFactsRow> {
     const assignments = await this.findCourseAssignments(courseId, userId);
     const readable = this.pickReadableAssignment(assignments);
     if (!readable) {
       throw this.createDeniedError(assignments);
     }
+    return readable;
+  }
+
+  private async findAccessibleVersionId(courseId: string, userId: string): Promise<string> {
+    const readable = await this.findReadableAssignment(courseId, userId);
     return readable.courseVersion.id;
   }
 

@@ -2,7 +2,6 @@ import { Body, Controller, Param, ParseUUIDPipe, Post } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser } from '../../auth/authenticated-user';
 import { CurrentUser } from '../../auth/current-user.decorator';
-import { mergeCauses } from '../../common/swagger/api-errors.decorator';
 import { ApiWorkspace, ApiWorkspaceErrors } from '../../common/swagger/api-workspace.decorator';
 import { CurrentRole } from '../../common/tenant/current-role.decorator';
 import { UserRole } from '../../generated/prisma/client';
@@ -11,6 +10,7 @@ import {
   ATTEMPTS_EXHAUSTED,
   COURSE_READ_ERRORS,
   INCOMPLETE_ANSWERS,
+  INVALID_ROUTE_ID,
   MODULES_INCOMPLETE,
   PAST_DUE,
 } from '../access/course-api-errors';
@@ -24,16 +24,16 @@ import { SubmitAttemptDto } from './dto/submit-attempt.dto';
 export class CourseAttemptsController {
   constructor(private readonly attemptsService: CourseAttemptsService) {}
 
-  @ApiWorkspaceErrors(
-    mergeCauses(COURSE_READ_ERRORS, {
-      400: [
-        INCOMPLETE_ANSWERS,
-        'Una alternativa no es de la pregunta indicada',
-        'Algún campo no cumple sus reglas',
-      ],
-      409: [ALREADY_PASSED, PAST_DUE, ATTEMPTS_EXHAUSTED, MODULES_INCOMPLETE],
-    }),
-  )
+  @ApiWorkspaceErrors({
+    400: [
+      INVALID_ROUTE_ID,
+      INCOMPLETE_ANSWERS,
+      'Una alternativa no es de la pregunta indicada',
+      'Algún campo no cumple sus reglas',
+    ],
+    403: COURSE_READ_ERRORS[403],
+    409: [ALREADY_PASSED, PAST_DUE, ATTEMPTS_EXHAUSTED, MODULES_INCOMPLETE],
+  })
   @Post()
   submit(
     @CurrentUser() user: AuthenticatedUser,

@@ -4,15 +4,13 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
-import {
-  AssignmentFactsRow,
-  buildAssignmentFactsSelect,
-  toAssignmentFacts,
-} from '../../assignments/assignment-facts';
+import { AssignmentFactsRow, toAssignmentFacts } from '../../assignments/assignment-facts';
 import { resolveAssignmentState } from '../../assignments/assignment-state';
 import { resolveBlockedReason } from '../../collaborator-courses/course-groups';
 import { AssignmentStatus, Prisma, UserRole } from '../../generated/prisma/client';
 import { InjectTenantPrisma, TenantPrismaClient } from '../../prisma/tenant-prisma';
+import { CourseCompletionService } from '../../progress/course-completion.service';
+import { CourseAccessService } from '../access/course-access.service';
 import {
   ALREADY_PASSED,
   ATTEMPTS_EXHAUSTED,
@@ -20,7 +18,6 @@ import {
   MODULES_INCOMPLETE,
   NO_COURSE_ACCESS,
   PAST_DUE,
-  REVOKED_COURSE_ACCESS,
 } from '../access/course-api-errors';
 import { AttemptResponse } from './course-attempt.response';
 import { AttemptAnswerDto, SubmitAttemptDto } from './dto/submit-attempt.dto';
@@ -52,19 +49,13 @@ function grade(questions: GradedQuestion[], answers: AttemptAnswerDto[]): number
   return Math.round((correct / questions.length) * 10000) / 100;
 }
 
-function progressAfterAttempt(
-  status: AssignmentStatus,
-  passed: boolean,
-  now: Date,
-): Prisma.CourseAssignmentUpdateInput {
-  if (passed) return { status: AssignmentStatus.completed, completedAt: now };
-  if (status === AssignmentStatus.pending) return { status: AssignmentStatus.in_progress };
-  return {};
-}
-
 @Injectable()
 export class CourseAttemptsService {
-  constructor(@InjectTenantPrisma() private readonly tenantPrisma: TenantPrismaClient) {}
+  constructor(
+    @InjectTenantPrisma() private readonly tenantPrisma: TenantPrismaClient,
+    private readonly courseAccess: CourseAccessService,
+    private readonly courseCompletion: CourseCompletionService,
+  ) {}
 
   async submit(
     userId: string,
@@ -72,8 +63,11 @@ export class CourseAttemptsService {
     courseId: string,
     { answers }: SubmitAttemptDto,
   ): Promise<AttemptResponse> {
+    if (role !== UserRole.collaborator) {
+      throw new ForbiddenException(NO_COURSE_ACCESS);
+    }
     const now = new Date();
-    const assignment = await this.findVisibleAssignment(userId, role, courseId, now);
+    const assignment = await this.courseAccess.findReadableAssignment(courseId, userId);
     this.assertCanTakeEvaluation(assignment, now);
 
     const { passingScore, questions } = await this.tenantPrisma.courseVersion.findUniqueOrThrow({
@@ -92,7 +86,7 @@ export class CourseAttemptsService {
       });
       const current = await tx.courseAssignment.findUniqueOrThrow({
         where: { id: assignment.id },
-        select: { status: true, startedAt: true },
+        select: { status: true },
       });
       if (current.status === AssignmentStatus.completed) {
         throw new ConflictException(ALREADY_PASSED);
@@ -101,13 +95,9 @@ export class CourseAttemptsService {
         throw new ConflictException(ATTEMPTS_EXHAUSTED);
       }
 
-      await tx.courseAssignment.update({
-        where: { id: assignment.id },
-        data: {
-          startedAt: current.startedAt ?? now,
-          ...progressAfterAttempt(current.status, passed, now),
-        },
-      });
+      if (passed) {
+        await this.courseCompletion.tryComplete(tx, assignment.id);
+      }
       return attempt.attemptNumber;
     });
 
@@ -118,28 +108,6 @@ export class CourseAttemptsService {
       passingScore: minimum,
       attemptsLeft: maxAttempts === null ? null : maxAttempts - attemptNumber,
     };
-  }
-
-  private async findVisibleAssignment(
-    userId: string,
-    role: UserRole,
-    courseId: string,
-    now: Date,
-  ): Promise<AssignmentFactsRow> {
-    if (role !== UserRole.collaborator) {
-      throw new ForbiddenException(NO_COURSE_ACCESS);
-    }
-    const assignments = await this.tenantPrisma.courseAssignment.findMany({
-      where: { userId, courseVersion: { courseId } },
-      select: buildAssignmentFactsSelect(userId),
-    });
-    const visible = assignments.find(
-      (assignment) => resolveAssignmentState(toAssignmentFacts(assignment), now).canViewMaterials,
-    );
-    if (!visible) {
-      throw new ForbiddenException(assignments.length > 0 ? REVOKED_COURSE_ACCESS : NO_COURSE_ACCESS);
-    }
-    return visible;
   }
 
   private assertCanTakeEvaluation(assignment: AssignmentFactsRow, now: Date): void {

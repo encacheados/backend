@@ -1377,7 +1377,7 @@ El colaborador rinde la evaluación: envía una alternativa por cada pregunta y 
 |---|---|---|
 | `attemptNumber` | number | Número de este intento (1, 2, 3...). |
 | `score` | number | Porcentaje de respuestas correctas, con 2 decimales. |
-| `passed` | boolean | `true` si `score >= passingScore`. Al aprobar, el curso queda completado. |
+| `passed` | boolean | `true` si `score >= passingScore`. Al aprobar, el curso queda completado y se emite el certificado. |
 | `attemptsLeft` | number \| null | Intentos que quedan, o `null` si no hay límite. |
 
 No se informa cuáles respuestas estaban correctas, y las respuestas elegidas no se guardan: solo el puntaje.
