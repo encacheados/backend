@@ -195,4 +195,23 @@ describe('Flujo de asignación de cursos (e2e)', () => {
       { teamName: 'Ventas', dueAt: firstDueAt, assignmentCount: 1 },
     ]);
   }, 30_000);
+
+  it('agrega un auditor al workspace y lo lista con su rol', async () => {
+    const auditor = await signup();
+
+    await asAdmin('post', '/api/workspaces/members')
+      .send({ rut: auditor.rut, role: 'auditor' })
+      .expect(201);
+    const { body } = await asAdmin('get', '/api/workspaces/members')
+      .query({ role: 'auditor', status: 'active' })
+      .expect(200);
+    expect(body.members).toContainEqual({
+      id: auditor.id,
+      name: auditor.name,
+      email: auditor.email,
+      rut: auditor.rut,
+      role: 'auditor',
+      status: 'active',
+    });
+  });
 });

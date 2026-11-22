@@ -5,7 +5,11 @@ import { IsRut } from '../../common/rut/is-rut.decorator';
 import { normalizeRut } from '../../common/rut/rut';
 import { UserRole } from '../../generated/prisma/client';
 
-export const INVITABLE_ROLES = [UserRole.collaborator, UserRole.instructor] as const;
+export const INVITABLE_ROLES = [
+  UserRole.collaborator,
+  UserRole.instructor,
+  UserRole.auditor,
+] as const;
 
 export type InvitableRole = (typeof INVITABLE_ROLES)[number];
 

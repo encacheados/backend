@@ -31,7 +31,7 @@ describe('ListMembersQueryDto', () => {
     expect(errors.map(({ property }) => property)).toEqual(['status']);
   });
 
-  it.each(['admin', 'instructor', 'collaborator'])('acepta el rol %s', (role) => {
+  it.each(['admin', 'instructor', 'collaborator', 'auditor'])('acepta el rol %s', (role) => {
     const { dto, errors } = validate({ role });
 
     expect(errors).toHaveLength(0);
@@ -43,7 +43,7 @@ describe('ListMembersQueryDto', () => {
   });
 
   it('rechaza un rol que no existe', () => {
-    const { errors } = validate({ role: 'auditor' });
+    const { errors } = validate({ role: 'superadmin' });
 
     expect(errors.map(({ property }) => property)).toEqual(['role']);
   });
