@@ -18,6 +18,13 @@ export interface CertificateFonts {
   bodyBold: Buffer;
 }
 
+export interface CurveLayer {
+  color: string;
+  path: string;
+}
+
+export type MedalPoint = [number, number];
+
 export interface CertificateFile {
   fileName: string;
   content: Buffer;

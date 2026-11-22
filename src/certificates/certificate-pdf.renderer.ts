@@ -1,7 +1,7 @@
 import PDFDocument from 'pdfkit';
+import { drawCertificateBackground } from './certificate-background';
 import { CertificatePdfData, TextStyle } from './certificates.types';
 
-const FRAME_MARGIN = 30;
 const CONTENT_MARGIN = 80;
 const FOOTER_OFFSET = 60;
 const ISSUE_DATE_FORMAT = new Intl.DateTimeFormat('es-CL', {
@@ -13,7 +13,7 @@ export function renderCertificatePdf(data: CertificatePdfData): Promise<Buffer> 
   const doc = new PDFDocument({ size: 'A4', layout: 'landscape', margin: 0 });
   const buffer = collectBuffer(doc);
 
-  drawFrame(doc);
+  drawCertificateBackground(doc);
   drawBody(doc, data);
   drawFooter(doc, data.certificateId);
   doc.end();
@@ -28,14 +28,6 @@ function collectBuffer(doc: PDFKit.PDFDocument): Promise<Buffer> {
     doc.on('end', () => resolve(Buffer.concat(chunks)));
     doc.on('error', reject);
   });
-}
-
-function drawFrame(doc: PDFKit.PDFDocument): void {
-  const { width, height } = doc.page;
-  doc
-    .lineWidth(3)
-    .rect(FRAME_MARGIN, FRAME_MARGIN, width - 2 * FRAME_MARGIN, height - 2 * FRAME_MARGIN)
-    .stroke();
 }
 
 function drawBody(doc: PDFKit.PDFDocument, data: CertificatePdfData): void {
