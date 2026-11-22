@@ -12,6 +12,12 @@ export interface TextStyle {
   maxLines?: number;
 }
 
+export interface CertificateFonts {
+  title: Buffer;
+  body: Buffer;
+  bodyBold: Buffer;
+}
+
 export interface CertificateFile {
   fileName: string;
   content: Buffer;
