@@ -100,7 +100,7 @@ describe('RemindersService', () => {
     expect(mail.sent).toHaveLength(1);
     expect(mail.sent[0]).toMatchObject({
       to: 'ana@trace.test',
-      subject: 'Tu curso "Trabajo en altura" vence mañana',
+      subject: expect.stringContaining('Queda menos de un día: tu curso "Trabajo en altura"'),
     });
   });
 

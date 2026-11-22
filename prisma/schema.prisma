@@ -63,7 +63,6 @@ enum ResourceStatus {
 enum ReminderKind {
   due_in_7_days
   due_in_1_day
-  overdue
 
   @@map("reminder_kind")
 }

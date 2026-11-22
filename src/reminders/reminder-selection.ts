@@ -13,9 +13,8 @@ export function pickReminderKind(
 ): ReminderKind | null {
   const tracking = resolveTrackingState(facts, now);
   const { dueAt } = facts;
-  const skip = !userActive || tracking === 'revoked' || tracking === 'completed' || dueAt === null;
+  const skip = !userActive || tracking !== 'active' || dueAt === null;
   if (skip) return null;
-  if (tracking === 'overdue_incomplete') return ReminderKind.overdue;
   return pickUpcomingKind(daysUntil(dueAt, now));
 }
 

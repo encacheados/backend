@@ -435,7 +435,7 @@ Usa los mismos orígenes que `CORS_ORIGIN`. Si cambia la URL del frontend, hay q
 
 ## Recordatorios por correo
 
-Una corrida diaria avisa a cada colaborador de los cursos que vencen en 7 días o menos, en 1 día o menos, y de los que vencieron sin completarse. El estado de cada asignación sale de `resolveTrackingState`, la misma función del dashboard, así que el correo y el dashboard no se contradicen.
+Una corrida diaria avisa a cada colaborador de los cursos que vencen en 7 días o menos y en 1 día o menos. No se avisa de cursos que ya vencieron. El estado de cada asignación sale de `resolveTrackingState`, la misma función del dashboard, así que el correo y el dashboard no se contradicen.
 
 **Quién recibe.** Solo miembros activos del workspace, con la asignación sin completar, con al menos un equipo activo que les dé el curso (los revocados no reciben nada) y con plazo. El plazo es el efectivo entre sus equipos, y si el curso llega por dos equipos sale un solo correo. Un usuario desactivado en un workspace sigue recibiendo los avisos de sus otros workspaces.
 

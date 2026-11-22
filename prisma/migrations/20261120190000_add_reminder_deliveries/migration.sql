@@ -1,5 +1,5 @@
 -- CreateEnum
-CREATE TYPE "reminder_kind" AS ENUM ('due_in_7_days', 'due_in_1_day', 'overdue');
+CREATE TYPE "reminder_kind" AS ENUM ('due_in_7_days', 'due_in_1_day');
 
 -- CreateTable
 CREATE TABLE "reminder_deliveries" (

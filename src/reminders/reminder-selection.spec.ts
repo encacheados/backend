@@ -40,12 +40,12 @@ describe('pickReminderKind', () => {
     expect(pick({ dueAt: new Date(now.getTime() + 1) })).toBe(ReminderKind.due_in_1_day);
   });
 
-  it('avisa que venció cuando el plazo es justo ahora', () => {
-    expect(pick({ dueAt: now })).toBe(ReminderKind.overdue);
+  it('no avisa cuando el plazo es justo ahora', () => {
+    expect(pick({ dueAt: now })).toBeNull();
   });
 
-  it('avisa que venció cuando el plazo ya pasó', () => {
-    expect(pick({ dueAt: inDays(-3) })).toBe(ReminderKind.overdue);
+  it('no avisa si el plazo ya pasó', () => {
+    expect(pick({ dueAt: inDays(-3) })).toBeNull();
   });
 
   it('no avisa si completó tarde', () => {
