@@ -2230,7 +2230,7 @@ describe('Multi-tenant (e2e)', () => {
       expect(first.body.total).toBeGreaterThanOrEqual(2);
     });
 
-    it.each([{ role: 'auditor' }, { take: 101 }, { skip: -1 }, { active: true }])(
+    it.each([{ role: 'superadmin' }, { take: 101 }, { skip: -1 }, { active: true }])(
       'responde 400 con la query %j',
       async (query) => {
         await listMembers(query).expect(400);

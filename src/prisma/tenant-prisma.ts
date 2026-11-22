@@ -12,6 +12,8 @@ export const TENANT_MODELS: ReadonlySet<string> = new Set([
   'CourseAssignment',
   'TeamCourse',
   'Certificate',
+  'ComplianceAudit',
+  'ComplianceAuditTarget',
 ]);
 
 type Args = Record<string, any>;

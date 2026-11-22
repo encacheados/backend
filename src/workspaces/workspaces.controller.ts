@@ -32,7 +32,7 @@ export class WorkspacesController {
   constructor(private readonly workspacesService: WorkspacesService) {}
 
   @ApiWorkspaceErrors({
-    400: ['rut falta o no es válido', 'role no es collaborator ni instructor'],
+    400: ['rut falta o no es válido', 'role no es collaborator, instructor ni auditor'],
     403: [ADMIN_REQUIRED],
     404: ['Ninguna cuenta tiene ese RUT'],
     409: ['La persona ya es miembro activo del workspace'],

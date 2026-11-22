@@ -83,7 +83,7 @@ describe('parseSeedData', () => {
   it('el contenido es opcional: sirve el formato antiguo de solo admins', () => {
     const data = validData();
     delete data.users;
-    const { members, teams, courses, assignments, ...rest } = ws(data);
+    const { members, teams, courses, assignments, audits, ...rest } = ws(data);
     data.organizations[0].workspaces[0] = rest;
 
     expect(parseSeedData(data).organizations[0].workspaces[0]).toMatchObject({
@@ -91,6 +91,7 @@ describe('parseSeedData', () => {
       teams: [],
       courses: [],
       assignments: [],
+      audits: [],
     });
   });
 
@@ -218,5 +219,38 @@ describe('parseSeedData', () => {
     ).toContain(
       'organizations[0].workspaces[0].assignments[0].progress[1]: ines@example.com no es miembro actual del equipo "Equipo"',
     );
+  });
+
+  describe('auditorías', () => {
+    const withAuditor = (d: Json) => {
+      d.users.push({ name: 'Olga', email: 'olga@example.com', rut: '18100023-6' });
+      ws(d).members.push({ email: 'olga@example.com', role: 'auditor' });
+    };
+    const path = 'organizations[0].workspaces[0].audits[0]';
+
+    it('acepta una auditoría de un curso asignado al equipo para un auditor activo', () => {
+      const data = validData();
+      withAuditor(data);
+      ws(data).audits = [{ auditor: 'olga@example.com', course: 'Curso', team: 'Equipo' }];
+
+      expect(parseSeedData(data).organizations[0].workspaces[0].audits).toEqual([
+        { auditor: 'olga@example.com', course: 'Curso', team: 'Equipo' },
+      ]);
+    });
+
+    it('el destinatario tiene que ser un auditor activo', () => {
+      expect(
+        problemsOf((d) => (ws(d).audits = [{ auditor: 'juan@example.com', course: 'Curso', team: 'Equipo' }])),
+      ).toEqual([`${path}.auditor: juan@example.com no es un auditor activo del workspace`]);
+    });
+
+    it('el curso tiene que estar asignado al equipo', () => {
+      expect(
+        problemsOf((d) => {
+          withAuditor(d);
+          ws(d).audits = [{ auditor: 'olga@example.com', course: 'Otro', team: 'Equipo' }];
+        }),
+      ).toEqual([`${path}: "Otro" no está asignado al equipo "Equipo"`]);
+    });
   });
 });
