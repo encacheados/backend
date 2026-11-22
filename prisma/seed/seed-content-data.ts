@@ -14,7 +14,7 @@ import {
   parseEmail,
 } from './seed-parse';
 
-const MEMBER_ROLES = ['instructor', 'collaborator'] as const;
+const MEMBER_ROLES = ['instructor', 'collaborator', 'auditor'] as const;
 const VERSION_STATUSES = ['draft', 'published', 'retired'] as const;
 const PROGRESS_STATUSES = ['pending', 'in_progress', 'completed', 'expired'] as const;
 const DEFAULT_PASSING_SCORE = 70;
@@ -89,11 +89,18 @@ export interface SeedAssignment {
   progress: SeedProgress[];
 }
 
+export interface SeedAudit {
+  auditor: string;
+  course: string;
+  team: string;
+}
+
 export interface SeedWorkspaceContent {
   members: SeedMember[];
   teams: SeedTeam[];
   courses: SeedCourse[];
   assignments: SeedAssignment[];
+  audits: SeedAudit[];
 }
 
 export function parseWorkspaceContent(
@@ -117,7 +124,36 @@ export function parseWorkspaceContent(
     parseCourse(raw, p, instructors, problems),
   );
   const assignments = parseAssignments(ws.assignments, `${path}.assignments`, teams, courses, problems);
-  return { members, teams, courses, assignments };
+  const auditors = new Set(
+    members.filter((m) => m.role === 'auditor' && m.active).map((m) => m.email),
+  );
+  const audits = parseAudits(ws.audits, `${path}.audits`, auditors, assignments, problems);
+  return { members, teams, courses, assignments, audits };
+}
+
+function parseAudits(
+  value: unknown,
+  path: string,
+  auditors: Set<string>,
+  assignments: SeedAssignment[],
+  problems: Problems,
+): SeedAudit[] {
+  return asOptionalArray(value, path, problems)
+    .map((raw, i) => {
+      const p = `${path}[${i}]`;
+      const entry = asObject(raw, p, problems);
+      if (!entry) return undefined;
+      const auditor = parseEmail(entry.auditor, `${p}.auditor`, problems);
+      const course = asText(entry.course, `${p}.course`, problems);
+      const team = asText(entry.team, `${p}.team`, problems);
+      if (!auditor || !course || !team) return undefined;
+      if (!auditors.has(auditor)) problems.push(`${p}.auditor: ${auditor} no es un auditor activo del workspace`);
+      if (!assignments.some((a) => a.course === course && a.team === team)) {
+        problems.push(`${p}: "${course}" no está asignado al equipo "${team}"`);
+      }
+      return { auditor, course, team };
+    })
+    .filter(isDefined);
 }
 
 function parseMembers(

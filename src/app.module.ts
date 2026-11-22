@@ -13,6 +13,7 @@ import { ResourcesModule } from './resources/resources.module';
 import { RemindersModule } from './reminders/reminders.module';
 import { ProgressModule } from './progress/progress.module';
 import { CertificatesModule } from './certificates/certificates.module';
+import { AuditsModule } from './audits/audits.module';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { CertificatesModule } from './certificates/certificates.module';
     RemindersModule,
     ProgressModule,
     CertificatesModule,
+    AuditsModule,
   ],
 })
 export class AppModule {}

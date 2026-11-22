@@ -126,6 +126,11 @@
       "name": "Benjamín Salinas",
       "email": "benjamin.salinas@example.com",
       "rut": "18258381-2"
+    },
+    {
+      "name": "Andrea Soto",
+      "email": "andrea.soto@example.com",
+      "rut": "18100023-6"
     }
   ],
   "organizations": [
@@ -185,6 +190,10 @@
             {
               "email": "valentina.rojas@example.com",
               "role": "collaborator"
+            },
+            {
+              "email": "andrea.soto@example.com",
+              "role": "auditor"
             }
           ],
           "teams": [
@@ -551,6 +560,13 @@
                   "completedModules": 1
                 }
               ]
+            }
+          ],
+          "audits": [
+            {
+              "auditor": "andrea.soto@example.com",
+              "course": "Inducción de seguridad en obra",
+              "team": "Cuadrilla Norte"
             }
           ]
         },

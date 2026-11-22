@@ -7,10 +7,13 @@ import {
   UserStatus,
   VersionStatus,
 } from '../../src/generated/prisma/client';
+import { isCompletedOnTime } from '../../src/assignments/assignment-state';
+import { isPastDue } from '../../src/assignments/due-dates';
 import type { StorageService } from '../../src/storage/storage.service';
 import { samplePdf } from './sample-pdf';
 import {
   SeedAssignment,
+  SeedAudit,
   SeedCourse,
   SeedMember,
   SeedProgress,
@@ -120,6 +123,12 @@ async function seedWorkspaceContent(
 
   for (const assignment of workspace.assignments) {
     await seedAssignment(scope, assignment, teams.get(assignment.team)!, versions.get(assignment.course)!);
+  }
+
+  for (const spec of workspace.audits) {
+    const assignment = workspace.assignments.find((a) => a.course === spec.course && a.team === spec.team)!;
+    const version = versions.get(spec.course)!.find((v) => v.number === assignment.version)!;
+    await seedAudit(scope, spec, teams.get(spec.team)!.id, version);
   }
 
   await recordAudits(tx, workspaceId, scope.authorId, scope.audits);
@@ -448,6 +457,84 @@ async function seedAssignment(
   }
   summary.created.push(`${label}: ${created} creada(s)${skipped > 0 ? `, ${skipped} ya existían` : ''}`);
   audit(scope, EntityType.course, version.courseId, `Curso "${assignment.course}" asignado al equipo "${assignment.team}"`);
+}
+
+async function seedAudit(
+  scope: WorkspaceScope,
+  spec: SeedAudit,
+  teamId: string,
+  version: VersionInfo,
+): Promise<void> {
+  const { tx, workspaceId, ctx, summary } = scope;
+  const label = `Auditoría de "${spec.course}" en "${spec.team}" para ${spec.auditor}`;
+  const auditorId = scope.userIds.get(spec.auditor)!;
+
+  const membership = await tx.userWorkspace.findUnique({
+    where: { userId_workspaceId: { userId: auditorId, workspaceId } },
+    select: { role: true, status: true },
+  });
+  if (membership?.role !== UserRole.auditor || membership.status !== UserStatus.active) {
+    throw new SeedConflictError(`${spec.auditor} no es auditor activo de "${scope.workspaceName}"`);
+  }
+
+  const existing = await tx.complianceAudit.count({
+    where: { workspaceId, auditorId, targets: { some: { teamId, courseId: version.courseId } } },
+  });
+  if (existing > 0) {
+    summary.unchanged.push(label);
+    return;
+  }
+
+  const teamCourse = await tx.teamCourse.findUniqueOrThrow({
+    where: { teamId_courseVersionId: { teamId, courseVersionId: version.id } },
+    select: { dueAt: true },
+  });
+  const members = await tx.teamUser.findMany({
+    where: {
+      teamId,
+      leftAt: null,
+      membership: { role: UserRole.collaborator, status: UserStatus.active },
+    },
+    select: { userId: true },
+  });
+  const assignments = await tx.courseAssignment.findMany({
+    where: {
+      workspaceId,
+      userId: { in: members.map(({ userId }) => userId) },
+      courseVersion: { courseId: version.courseId },
+    },
+    select: { status: true, completedAt: true },
+  });
+
+  const { dueAt } = teamCourse;
+  const completed = assignments.filter(({ status }) => status === AssignmentStatus.completed);
+  const completedOnTime = completed.filter((a) => isCompletedOnTime({ ...a, dueAt })).length;
+  const pending = assignments.length - completed.length;
+  const overdueIncomplete = isPastDue(dueAt, ctx.now) ? pending : 0;
+
+  await tx.complianceAudit.create({
+    data: {
+      workspaceId,
+      auditorId,
+      capturedAt: ctx.now,
+      targets: {
+        create: {
+          teamId,
+          teamName: spec.team,
+          courseId: version.courseId,
+          courseVersionId: version.id,
+          courseTitle: spec.course,
+          dueAt,
+          assigned: assignments.length,
+          completedOnTime,
+          completedLate: completed.length - completedOnTime,
+          overdueIncomplete,
+          inProgress: pending - overdueIncomplete,
+        },
+      },
+    },
+  });
+  summary.created.push(`${label}: ${assignments.length} asignación(es)`);
 }
 
 function defaultProgress(email: string, status: VersionStatus): SeedProgress {
