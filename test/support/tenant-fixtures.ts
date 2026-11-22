@@ -90,6 +90,7 @@ export async function deleteTenantFixtures(
   const inAssignments = { assignment: inWorkspaces };
 
   await prisma.auditEvent.deleteMany({ where: inWorkspaces });
+  await prisma.certificate.deleteMany({ where: inWorkspaces });
   await prisma.evaluationAttempt.deleteMany({ where: inAssignments });
   await prisma.moduleProgress.deleteMany({ where: inAssignments });
   await prisma.courseAssignment.deleteMany({ where: inWorkspaces });
