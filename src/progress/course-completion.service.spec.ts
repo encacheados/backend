@@ -8,6 +8,7 @@ jest.mock('../certificates/certificate-issuer');
 describe('CourseCompletionService', () => {
   let service: CourseCompletionService;
   const tx = {
+    $queryRaw: jest.fn(),
     courseAssignment: { findUniqueOrThrow: jest.fn(), updateMany: jest.fn() },
   };
   const client = tx as unknown as Prisma.TransactionClient;
@@ -45,6 +46,21 @@ describe('CourseCompletionService', () => {
     service = moduleRef.get(CourseCompletionService);
   });
 
+  it('bloquea la asignación con FOR NO KEY UPDATE antes de leer el avance', async () => {
+    tx.courseAssignment.findUniqueOrThrow.mockResolvedValue(progress({}));
+
+    await service.tryComplete(client, assignmentId);
+
+    const [sqlParts, lockedId] = tx.$queryRaw.mock.calls[0];
+    const [lockOrder] = tx.$queryRaw.mock.invocationCallOrder;
+    const [readOrder] = tx.courseAssignment.findUniqueOrThrow.mock.invocationCallOrder;
+    expect(sqlParts.join('?')).toBe(
+      'SELECT 1 FROM course_assignments WHERE id = ? FOR NO KEY UPDATE',
+    );
+    expect(lockedId).toBe(assignmentId);
+    expect(lockOrder).toBeLessThan(readOrder);
+  });
+
   it('cuenta los módulos completados y los intentos aprobados de la asignación', async () => {
     tx.courseAssignment.findUniqueOrThrow.mockResolvedValue(progress({}));
 
@@ -68,7 +84,7 @@ describe('CourseCompletionService', () => {
   it('completa un curso sin preguntas cuando todos los módulos están completados', async () => {
     tx.courseAssignment.findUniqueOrThrow.mockResolvedValue(progress({}));
 
-    await expect(service.tryComplete(client, assignmentId)).resolves.toBe(true);
+    await expect(service.tryComplete(client, assignmentId)).resolves.toMatchObject({ completed: true });
     expect(tx.courseAssignment.updateMany).toHaveBeenCalledWith({
       where: { id: assignmentId, status: { not: 'completed' } },
       data: { status: 'completed', completedAt: now },
@@ -99,14 +115,14 @@ describe('CourseCompletionService', () => {
       progress({ questions: 3, passedAttempts: 1 }),
     );
 
-    await expect(service.tryComplete(client, assignmentId)).resolves.toBe(true);
+    await expect(service.tryComplete(client, assignmentId)).resolves.toMatchObject({ completed: true });
     expect(tx.courseAssignment.updateMany).toHaveBeenCalled();
   });
 
   it('no completa un curso con preguntas sin intento aprobado', async () => {
     tx.courseAssignment.findUniqueOrThrow.mockResolvedValue(progress({ questions: 3 }));
 
-    await expect(service.tryComplete(client, assignmentId)).resolves.toBe(false);
+    await expect(service.tryComplete(client, assignmentId)).resolves.toMatchObject({ completed: false });
     expect(tx.courseAssignment.updateMany).not.toHaveBeenCalled();
   });
 
@@ -115,8 +131,20 @@ describe('CourseCompletionService', () => {
       progress({ completedModules: 1, questions: 3, passedAttempts: 1 }),
     );
 
-    await expect(service.tryComplete(client, assignmentId)).resolves.toBe(false);
+    await expect(service.tryComplete(client, assignmentId)).resolves.toMatchObject({ completed: false });
     expect(tx.courseAssignment.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('devuelve los módulos que ya leyó, aunque el curso no se complete', async () => {
+    tx.courseAssignment.findUniqueOrThrow.mockResolvedValue(
+      progress({ completedModules: 1, totalModules: 4 }),
+    );
+
+    await expect(service.tryComplete(client, assignmentId)).resolves.toEqual({
+      completed: false,
+      completedModules: 1,
+      totalModules: 4,
+    });
   });
 
   it('no completa un curso sin módulos', async () => {
@@ -124,14 +152,14 @@ describe('CourseCompletionService', () => {
       progress({ completedModules: 0, totalModules: 0 }),
     );
 
-    await expect(service.tryComplete(client, assignmentId)).resolves.toBe(false);
+    await expect(service.tryComplete(client, assignmentId)).resolves.toMatchObject({ completed: false });
     expect(tx.courseAssignment.updateMany).not.toHaveBeenCalled();
   });
 
   it('es idempotente: si ya estaba completado devuelve true sin escribir', async () => {
     tx.courseAssignment.findUniqueOrThrow.mockResolvedValue(progress({ status: 'completed' }));
 
-    await expect(service.tryComplete(client, assignmentId)).resolves.toBe(true);
+    await expect(service.tryComplete(client, assignmentId)).resolves.toMatchObject({ completed: true });
     expect(tx.courseAssignment.updateMany).not.toHaveBeenCalled();
     expect(issueCertificate).not.toHaveBeenCalled();
   });

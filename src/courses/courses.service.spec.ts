@@ -169,6 +169,69 @@ describe('CoursesService', () => {
     });
   });
 
+  describe('removeInstructor', () => {
+    const instructorId = '3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70';
+    const removeInstructor = () => service.removeInstructor(adminId, workspaceId, courseId);
+
+    beforeEach(() => {
+      tx.course.findUnique.mockResolvedValue({
+        title: dto.title,
+        instructorId,
+        instructor: { user: { email: 'ana@trace.cl' } },
+      });
+      tx.course.updateMany.mockResolvedValue({ count: 1 });
+    });
+
+    it('deja el curso sin instructor solo si sigue siendo el mismo instructor', async () => {
+      await expect(removeInstructor()).resolves.toBeUndefined();
+      expect(tx.course.updateMany).toHaveBeenCalledWith({
+        where: { id: courseId, instructorId },
+        data: { instructorId: null },
+      });
+    });
+
+    it('registra un evento de auditoría con el admin como autor', async () => {
+      await removeInstructor();
+      expect(tx.auditEvent.create).toHaveBeenCalledWith({
+        data: {
+          workspaceId,
+          authorUserId: adminId,
+          entityType: 'course',
+          entityId: courseId,
+          description: `Usuario ana@trace.cl quitado como instructor del curso "${dto.title}"`,
+        },
+      });
+    });
+
+    it('responde 404 sin cambios si el curso no existe', async () => {
+      tx.course.findUnique.mockResolvedValue(null);
+
+      await expect(removeInstructor()).rejects.toBeInstanceOf(NotFoundException);
+      expect(tx.course.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('responde 409 sin cambios si el curso no tiene instructor', async () => {
+      tx.course.findUnique.mockResolvedValue({
+        title: dto.title,
+        instructorId: null,
+        instructor: null,
+      });
+
+      await expect(removeInstructor()).rejects.toThrow(
+        new ConflictException('El curso no tiene instructor'),
+      );
+      expect(tx.course.updateMany).not.toHaveBeenCalled();
+      expect(tx.auditEvent.create).not.toHaveBeenCalled();
+    });
+
+    it('responde 409 sin auditoría si otra solicitud cambió el instructor', async () => {
+      tx.course.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(removeInstructor()).rejects.toBeInstanceOf(ConflictException);
+      expect(tx.auditEvent.create).not.toHaveBeenCalled();
+    });
+  });
+
   describe('addInstructor', () => {
     const rut = '12345678-5';
     const instructor = {

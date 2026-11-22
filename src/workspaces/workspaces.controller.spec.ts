@@ -9,6 +9,7 @@ describe('WorkspacesController', () => {
     addMember: jest.fn(),
     listMembers: jest.fn(),
     lookupUserByRut: jest.fn(),
+    deactivateMember: jest.fn(),
     getContext: jest.fn(),
   };
 
@@ -57,6 +58,19 @@ describe('WorkspacesController', () => {
   it('exige ser administrador para buscar un usuario por rut', () => {
     expect(
       Reflect.getMetadata('__guards__', WorkspacesController.prototype.lookupMember),
+    ).toEqual([WorkspaceAdminGuard]);
+  });
+
+  it('desactiva un miembro delegando en el servicio con el admin como autor', async () => {
+    service.deactivateMember.mockResolvedValue(undefined);
+
+    await expect(controller.deactivateMember(workspaceId, admin, userId)).resolves.toBeUndefined();
+    expect(service.deactivateMember).toHaveBeenCalledWith(workspaceId, adminId, userId);
+  });
+
+  it('exige ser administrador para desactivar un miembro', () => {
+    expect(
+      Reflect.getMetadata('__guards__', WorkspacesController.prototype.deactivateMember),
     ).toEqual([WorkspaceAdminGuard]);
   });
 
