@@ -5,6 +5,7 @@ import { SKIP_TENANT_KEY } from '../common/tenant/skip-tenant.decorator';
 import { CoursesService } from '../courses/courses.service';
 import { MeMetricsService } from '../progress/me-metrics.service';
 import { UserRole } from '../generated/prisma/client';
+import { UsersService } from '../users/users.service';
 import { MeController } from './me.controller';
 import { WorkspacesService } from '../workspaces/workspaces.service';
 
@@ -13,6 +14,7 @@ describe('MeController', () => {
   const service = { listForUser: jest.fn() };
   const assignmentsService = { listForUser: jest.fn() };
   const coursesService = { listForMember: jest.fn() };
+  const usersService = { update: jest.fn(), changePassword: jest.fn() };
   const metricsService = { summarizeForUser: jest.fn() };
 
   const user = {
@@ -30,6 +32,7 @@ describe('MeController', () => {
         { provide: WorkspacesService, useValue: service },
         { provide: MemberAssignmentsService, useValue: assignmentsService },
         { provide: CoursesService, useValue: coursesService },
+        { provide: UsersService, useValue: usersService },
         { provide: MeMetricsService, useValue: metricsService },
       ],
     }).compile();
@@ -83,6 +86,30 @@ describe('MeController', () => {
     const reflector = new Reflector();
     expect(reflector.get(SKIP_TENANT_KEY, MeController)).toBeUndefined();
     expect(reflector.get(SKIP_TENANT_KEY, MeController.prototype.listAssignments)).toBeUndefined();
+  });
+
+  it('actualiza los datos del usuario autenticado', async () => {
+    const dto = { name: 'Ana María' };
+    usersService.update.mockResolvedValue({ ...user, ...dto });
+
+    await expect(controller.updateMe(user, dto)).resolves.toEqual({ ...user, ...dto });
+    expect(usersService.update).toHaveBeenCalledWith(user.id, dto);
+  });
+
+  it('cambia la contraseña del usuario autenticado', async () => {
+    const dto = { currentPassword: 'secreto123', newPassword: 'otra-clave-123' };
+    usersService.changePassword.mockResolvedValue(undefined);
+
+    await expect(controller.changePassword(user, dto)).resolves.toBeUndefined();
+    expect(usersService.changePassword).toHaveBeenCalledWith(user.id, dto);
+  });
+
+  it('no exige X-Workspace-Id para cambiar la contraseña', () => {
+    expect(new Reflector().get(SKIP_TENANT_KEY, MeController.prototype.changePassword)).toBe(true);
+  });
+
+  it('no exige X-Workspace-Id para editar los datos propios', () => {
+    expect(new Reflector().get(SKIP_TENANT_KEY, MeController.prototype.updateMe)).toBe(true);
   });
 
   it('devuelve las métricas personales del usuario autenticado', async () => {
