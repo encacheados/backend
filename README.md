@@ -389,6 +389,15 @@ DIRECT_URL="<conexión directa de development>" npm run db:deploy
 | `GCS_BUCKET` | Bucket de Cloud Storage. Obligatoria con `STORAGE_DRIVER=gcs` | sin valor |
 | `LOCAL_STORAGE_DIR` | Carpeta de los archivos con `STORAGE_DRIVER=local` | `uploads` |
 | `PUBLIC_BASE_URL` | URL del backend que se usa para armar los links de subida y descarga con `STORAGE_DRIVER=local` | `http://localhost:8080` |
+| `MAIL_DRIVER` | Cómo se envían los correos: `smtp` o `log` (solo los escribe en el log) | `log` |
+| `SMTP_HOST` | Servidor SMTP. Obligatoria con `MAIL_DRIVER=smtp` | sin valor |
+| `SMTP_PORT` | Puerto SMTP. Con `465` se usa TLS desde el inicio; con otro, STARTTLS | `587` |
+| `SMTP_USER` / `SMTP_PASS` | Credenciales SMTP. Sin `SMTP_USER` se conecta sin autenticar | sin valor |
+| `MAIL_FROM` | Remitente de los correos. Obligatoria con `MAIL_DRIVER=smtp` | sin valor |
+| `REMINDERS_ENABLED` | `true` programa la corrida diaria de recordatorios | apagado |
+| `REMINDERS_CRON` | Expresión cron de la corrida. Si es inválida, la app no arranca | `0 9 * * *` |
+| `REMINDERS_TIMEZONE` | Zona horaria del cron y de las fechas de los correos | `America/Santiago` |
+| `REMINDERS_TOKEN` | Token que exige `POST /api/internal/reminders/run` en el header `X-Reminders-Token`. Sin valor, el endpoint responde siempre 401 | sin valor |
 
 ## Almacenamiento de archivos
 
@@ -425,6 +434,34 @@ gcloud storage buckets describe gs://encacheados-trace-resource --format="defaul
 ```
 
 Usa los mismos orígenes que `CORS_ORIGIN`. Si cambia la URL del frontend, hay que repetirlo.
+
+## Recordatorios por correo
+
+Una corrida diaria avisa a cada colaborador de los cursos que vencen en 7 días o menos y en 1 día o menos. No se avisa de cursos que ya vencieron. El estado de cada asignación sale de `resolveTrackingState`, la misma función del dashboard, así que el correo y el dashboard no se contradicen.
+
+**Quién recibe.** Solo miembros activos del workspace, con la asignación sin completar, con al menos un equipo activo que les dé el curso (los revocados no reciben nada) y con plazo. El plazo es el efectivo entre sus equipos, y si el curso llega por dos equipos aparece una sola vez. Un usuario desactivado en un workspace sigue recibiendo los avisos de sus otros workspaces.
+
+**Un correo por persona.** En cada corrida, cada persona recibe como máximo un correo por workspace, con los cursos que todavía no se le avisaron, ordenados por fecha de vencimiento. Con un solo curso, el asunto trae su nombre y su fecha; con varios, la cantidad y la primera fecha. Los workspaces no se mezclan: quien tenga cursos por vencer en dos recibe un correo de cada uno.
+
+**Sin duplicados.** Cada curso avisado queda en `reminder_deliveries`, con una clave única por asignación, tipo de aviso y plazo. Correr la tarea dos veces no repite cursos, y si cambia el plazo se vuelve a avisar. Si el envío falla, se borran las filas de todos los cursos de ese correo y el resumen se reintenta en la próxima corrida.
+
+**Cómo se dispara.**
+
+- Con `REMINDERS_ENABLED=true`, la app programa un cron interno con `REMINDERS_CRON` en `REMINDERS_TIMEZONE`.
+- `POST /api/internal/reminders/run` dispara la misma corrida a mano. Exige el header `X-Reminders-Token` con el valor de `REMINDERS_TOKEN`, no aparece en Swagger y responde `{ sent, skipped, failed }`. `sent` y `failed` cuentan correos; `skipped` cuenta los cursos que ya se habían avisado.
+
+**Probarlo en local.** Con `MAIL_DRIVER=log` (el valor por defecto) los correos se escriben en el log y no se envían:
+
+```bash
+# .env
+REMINDERS_TOKEN="token-local"
+
+npm run start:dev
+curl -X POST http://localhost:8080/api/internal/reminders/run -H "X-Reminders-Token: token-local"
+```
+
+Para ver el cron sin esperar a las 9:00, usen `REMINDERS_ENABLED=true` y `REMINDERS_CRON="* * * * *"`. Para volver a enviar los mismos avisos, borren las filas de `reminder_deliveries`.
+
 
 ## Probar la imagen Docker
 

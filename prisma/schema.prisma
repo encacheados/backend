@@ -60,6 +60,13 @@ enum ResourceStatus {
   @@map("resource_status")
 }
 
+enum ReminderKind {
+  due_in_7_days
+  due_in_1_day
+
+  @@map("reminder_kind")
+}
+
 // ───────────── Organización y workspaces ─────────────
 
 model Organization {
@@ -123,6 +130,7 @@ model UserWorkspace {
   assignments     CourseAssignment[] @relation("AssignmentAssignee")
   assignmentsMade CourseAssignment[] @relation("AssignmentAssigner")
   teamCoursesMade TeamCourse[]
+  reminderDeliveries ReminderDelivery[]
   coursesTaught Course[] @relation("CourseInstructor")
 
   @@id([userId, workspaceId])
@@ -351,8 +359,9 @@ model CourseAssignment {
   // El curso de la versión debe ser de este workspace (trigger trg_course_assignments_workspace, migración manual)
   courseVersion CourseVersion @relation(fields: [courseVersionId], references: [id], onDelete: Restrict, map: "fk_assignments_course_version")
 
-  moduleProgress ModuleProgress[]
-  attempts       EvaluationAttempt[]
+  moduleProgress     ModuleProgress[]
+  attempts           EvaluationAttempt[]
+  reminderDeliveries ReminderDelivery[]
 
   // Como máximo una asignación por usuario y versión, en cualquier estado
   @@unique([userId, courseVersionId])
@@ -410,4 +419,24 @@ model EvaluationAttempt {
 
   @@unique([assignmentId, attemptNumber])
   @@map("evaluation_attempts")
+}
+
+// ───────────── Recordatorios ─────────────
+
+// Un aviso por asignación, tipo y plazo: si cambia el plazo se puede volver a avisar
+model ReminderDelivery {
+  id           BigInt       @id @default(autoincrement())
+  workspaceId  String       @map("workspace_id") @db.Uuid
+  userId       String       @map("user_id") @db.Uuid
+  assignmentId BigInt       @map("assignment_id")
+  kind         ReminderKind
+  dueAt        DateTime     @map("due_at") @db.Timestamptz
+  sentAt       DateTime     @default(now()) @map("sent_at") @db.Timestamptz
+
+  user       UserWorkspace    @relation(fields: [userId, workspaceId], references: [userId, workspaceId], onDelete: Restrict, map: "fk_reminder_deliveries_user")
+  assignment CourseAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade, map: "fk_reminder_deliveries_assignment")
+
+  @@unique([assignmentId, kind, dueAt])
+  @@index([userId, workspaceId])
+  @@map("reminder_deliveries")
 }
