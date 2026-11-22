@@ -9,6 +9,8 @@ import { CoursesModule } from './courses/courses.module';
 import { MeModule } from './me/me.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { ResourcesModule } from './resources/resources.module';
+import { ProgressModule } from './progress/progress.module';
+import { CertificatesModule } from './certificates/certificates.module';
 
 @Module({
   imports: [
@@ -22,6 +24,8 @@ import { ResourcesModule } from './resources/resources.module';
     MeModule,
     DashboardModule,
     ResourcesModule,
+    ProgressModule,
+    CertificatesModule,
   ],
 })
 export class AppModule {}

@@ -702,6 +702,121 @@ describe('Multi-tenant (e2e)', () => {
     });
   });
 
+  describe('DELETE /api/courses/:courseId/instructor', () => {
+    const removeInstructor = (courseId: string, token = tokens.adminA) =>
+      request(app.getHttpServer())
+        .delete(`${coursesPath}/${courseId}/instructor`)
+        .set('Authorization', token)
+        .set('X-Workspace-Id', data.workspaceA);
+
+    const courseWithInstructor = async () => {
+      const { body: course } = await request(app.getHttpServer())
+        .post(coursesPath)
+        .set('Authorization', tokens.adminA)
+        .set('X-Workspace-Id', data.workspaceA)
+        .send({ title: `Curso ${randomUserData().name}`, passingScore: 70 })
+        .expect(201);
+      const { account, id, token } = await signup();
+      await addMember(account.rut, 'instructor').expect(201);
+      await request(app.getHttpServer())
+        .post(`${coursesPath}/${course.id}/instructor`)
+        .set('Authorization', tokens.adminA)
+        .set('X-Workspace-Id', data.workspaceA)
+        .send({ instructorRut: account.rut })
+        .expect(201);
+      return { courseId: course.id as string, instructor: { account, id, token } };
+    };
+
+    it('deja el curso sin instructor y registra el evento', async () => {
+      const { courseId, instructor } = await courseWithInstructor();
+
+      await removeInstructor(courseId).expect(204);
+
+      await expect(prisma.course.findUnique({ where: { id: courseId } })).resolves.toMatchObject({
+        instructorId: null,
+      });
+      await expect(
+        prisma.auditEvent.findFirst({
+          where: { entityId: courseId, description: { contains: 'quitado como instructor' } },
+        }),
+      ).resolves.toMatchObject({
+        authorUserId: data.adminA,
+        description: expect.stringContaining(instructor.account.email),
+      });
+    });
+
+    it('mantiene la membresía del instructor y le quita el curso', async () => {
+      const { courseId, instructor } = await courseWithInstructor();
+
+      await removeInstructor(courseId).expect(204);
+
+      await expect(
+        prisma.userWorkspace.findUnique({
+          where: { userId_workspaceId: { userId: instructor.id, workspaceId: data.workspaceA } },
+        }),
+      ).resolves.toMatchObject({ role: 'instructor', status: 'active' });
+      await request(app.getHttpServer())
+        .get('/api/me/courses')
+        .set('Authorization', instructor.token)
+        .set('X-Workspace-Id', data.workspaceA)
+        .expect(200, { courses: [] });
+      await request(app.getHttpServer())
+        .patch(`${coursesPath}/${courseId}`)
+        .set('Authorization', instructor.token)
+        .set('X-Workspace-Id', data.workspaceA)
+        .send({ name: 'Otro nombre' })
+        .expect(403);
+    });
+
+    it('permite asignar de nuevo un instructor al curso', async () => {
+      const { courseId, instructor } = await courseWithInstructor();
+      await removeInstructor(courseId).expect(204);
+
+      await request(app.getHttpServer())
+        .post(`${coursesPath}/${courseId}/instructor`)
+        .set('Authorization', tokens.adminA)
+        .set('X-Workspace-Id', data.workspaceA)
+        .send({ instructorRut: instructor.account.rut })
+        .expect(201);
+    });
+
+    it('responde 409 si el curso no tiene instructor', async () => {
+      const { courseId } = await courseWithInstructor();
+      await removeInstructor(courseId).expect(204);
+
+      await removeInstructor(courseId).expect(409);
+    });
+
+    it('responde 404 si el curso no existe', async () => {
+      await removeInstructor(randomUUID()).expect(404);
+    });
+
+    it('responde 404 sin cambios si el curso es de otro workspace', async () => {
+      const { courseId, instructor } = await courseWithInstructor();
+
+      await request(app.getHttpServer())
+        .delete(`${coursesPath}/${courseId}/instructor`)
+        .set('Authorization', tokens.adminB)
+        .set('X-Workspace-Id', data.workspaceB)
+        .expect(404);
+
+      await expect(prisma.course.findUnique({ where: { id: courseId } })).resolves.toMatchObject({
+        instructorId: instructor.id,
+      });
+    });
+
+    it('responde 400 si el id no es un UUID', async () => {
+      await removeInstructor('no-es-uuid').expect(400);
+    });
+
+    it('responde 403 a quien no es administrador', async () => {
+      const { courseId, instructor } = await courseWithInstructor();
+
+      await removeInstructor(courseId, tokens.collaboratorA).expect(403);
+      await removeInstructor(courseId, instructor.token).expect(403);
+    });
+  });
+
   describe('GET /api/courses', () => {
     type VersionStatus = 'draft' | 'published' | 'retired';
 
@@ -2236,6 +2351,155 @@ describe('Multi-tenant (e2e)', () => {
         .query({ rut: '12345678-5' })
         .set('X-Workspace-Id', data.workspaceA)
         .expect(401);
+    });
+  });
+
+  describe('DELETE /api/workspaces/members/:userId', () => {
+    const deactivate = (userId: string, token = tokens.adminA) =>
+      request(app.getHttpServer())
+        .delete(`${membersPath}/${userId}`)
+        .set('Authorization', token)
+        .set('X-Workspace-Id', data.workspaceA);
+    const membership = (userId: string) =>
+      prisma.userWorkspace.findUnique({
+        where: { userId_workspaceId: { userId, workspaceId: data.workspaceA } },
+      });
+
+    it('desactiva la membresía sin borrarla y registra la auditoría', async () => {
+      const { account, id } = await signup();
+      await addMember(account.rut).expect(201);
+
+      await deactivate(id).expect(204);
+
+      await expect(membership(id)).resolves.toMatchObject({
+        status: 'inactive',
+        deactivatedAt: expect.any(Date),
+      });
+      await expect(
+        prisma.auditEvent.count({ where: { entityId: id, workspaceId: data.workspaceA } }),
+      ).resolves.toBe(2);
+    });
+
+    it('quita el acceso al workspace a la persona desactivada', async () => {
+      const { account, id, token } = await signup();
+      await addMember(account.rut).expect(201);
+
+      await deactivate(id).expect(204);
+
+      await request(app.getHttpServer())
+        .get(contextPath)
+        .set('Authorization', token)
+        .set('X-Workspace-Id', data.workspaceA)
+        .expect(403);
+      await request(app.getHttpServer())
+        .get('/api/me/workspaces')
+        .set('Authorization', token)
+        .expect(200, []);
+    });
+
+    it('quita al instructor desactivado de sus cursos y registra cada uno', async () => {
+      const assignCourse = async (rut: string) => {
+        const { body: course } = await request(app.getHttpServer())
+          .post(coursesPath)
+          .set('Authorization', tokens.adminA)
+          .set('X-Workspace-Id', data.workspaceA)
+          .send({ title: `Curso ${randomUserData().name}`, passingScore: 70 })
+          .expect(201);
+        await request(app.getHttpServer())
+          .post(`${coursesPath}/${course.id}/instructor`)
+          .set('Authorization', tokens.adminA)
+          .set('X-Workspace-Id', data.workspaceA)
+          .send({ instructorRut: rut })
+          .expect(201);
+        return course.id as string;
+      };
+      const instructor = await signup();
+      const other = await signup();
+      await addMember(instructor.account.rut, 'instructor').expect(201);
+      await addMember(other.account.rut, 'instructor').expect(201);
+      const courses = [
+        await assignCourse(instructor.account.rut),
+        await assignCourse(instructor.account.rut),
+      ];
+      const otherCourse = await assignCourse(other.account.rut);
+
+      await deactivate(instructor.id).expect(204);
+
+      await expect(
+        prisma.course.findMany({ where: { id: { in: courses } }, select: { instructorId: true } }),
+      ).resolves.toEqual([{ instructorId: null }, { instructorId: null }]);
+      await expect(prisma.course.findUnique({ where: { id: otherCourse } })).resolves.toMatchObject({
+        instructorId: other.id,
+      });
+      await expect(
+        prisma.auditEvent.count({
+          where: {
+            entityId: { in: courses },
+            description: { contains: 'al desactivarlo del workspace' },
+          },
+        }),
+      ).resolves.toBe(2);
+    });
+
+    it('se puede reactivar agregando de nuevo a la persona', async () => {
+      const { account, id } = await signup();
+      await addMember(account.rut).expect(201);
+      await deactivate(id).expect(204);
+
+      await addMember(account.rut, 'instructor').expect(201);
+
+      await expect(membership(id)).resolves.toMatchObject({
+        status: 'active',
+        role: 'instructor',
+        deactivatedAt: null,
+      });
+    });
+
+    it('responde 204 sin cambios si la membresía ya estaba inactiva', async () => {
+      const { account, id } = await signup();
+      await addMember(account.rut).expect(201);
+      await deactivate(id).expect(204);
+      const { deactivatedAt } = (await membership(id))!;
+
+      await deactivate(id).expect(204);
+
+      await expect(membership(id)).resolves.toMatchObject({ deactivatedAt });
+    });
+
+    it('responde 404 si la persona no es miembro del workspace', async () => {
+      const { id } = await signup();
+
+      await deactivate(id).expect(404);
+    });
+
+    it('responde 404 y no toca la membresía de otro workspace', async () => {
+      await deactivate(data.adminB).expect(404);
+
+      await expect(
+        prisma.userWorkspace.findUnique({
+          where: { userId_workspaceId: { userId: data.adminB, workspaceId: data.workspaceB } },
+        }),
+      ).resolves.toMatchObject({ status: 'active' });
+    });
+
+    it('responde 400 si el admin intenta desactivarse a sí mismo', async () => {
+      await deactivate(data.adminA).expect(400);
+
+      await expect(membership(data.adminA)).resolves.toMatchObject({ status: 'active' });
+    });
+
+    it('responde 400 si el id no es un UUID', async () => {
+      await deactivate('no-es-uuid').expect(400);
+    });
+
+    it('responde 403 a quien no es administrador', async () => {
+      await deactivate(data.adminA, tokens.collaboratorA).expect(403);
+    });
+
+    it('responde 403 si el administrador no es miembro del workspace del header', async () => {
+      await deactivate(data.collaboratorA, tokens.adminB).expect(403);
+
+      await expect(membership(data.collaboratorA)).resolves.toMatchObject({ status: 'active' });
     });
   });
 

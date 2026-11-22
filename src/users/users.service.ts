@@ -1,10 +1,16 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { Prisma, User } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError, violatedConstraint } from '../prisma/prisma-errors';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateUserDto } from './dto/create-user.dto';
 import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UserResponse } from './user.response';
 
@@ -89,16 +95,29 @@ export class UsersService {
   }
 
   async update(id: string, dto: UpdateUserDto): Promise<UserResponse> {
-    const { password, ...data } = dto;
+    if (Object.values(dto).every((value) => value === undefined)) {
+      throw new BadRequestException('Envía al menos un campo para actualizar');
+    }
     try {
-      return await this.prisma.user.update({
-        where: { id },
-        data: password ? { ...data, passHash: await bcrypt.hash(password, SALT_ROUNDS) } : data,
-        select: USER_SELECT,
-      });
+      return await this.prisma.user.update({ where: { id }, data: dto, select: USER_SELECT });
     } catch (error) {
       throw this.translateError(error, id);
     }
+  }
+
+  async changePassword(
+    id: string,
+    { currentPassword, newPassword }: ChangePasswordDto,
+  ): Promise<void> {
+    const user = await this.prisma.user.findUnique({ where: { id }, select: { passHash: true } });
+    if (!user) throw this.notFound(id);
+    if (!(await bcrypt.compare(currentPassword, user.passHash))) {
+      throw new BadRequestException('La contraseña actual no es correcta');
+    }
+    await this.prisma.user.update({
+      where: { id },
+      data: { passHash: await bcrypt.hash(newPassword, SALT_ROUNDS) },
+    });
   }
 
   // Borrado físico: la FK de users_workspaces es Restrict, así que falla si tiene membresías.

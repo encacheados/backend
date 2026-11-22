@@ -155,6 +155,43 @@ export class CoursesService {
     });
   }
 
+  async removeInstructor(authorId: string, workspaceId: string, courseId: string): Promise<void> {
+    await this.tenantPrisma.$transaction(async (tx) => {
+      const course = await tx.course.findUnique({
+        where: { id: courseId },
+        select: {
+          title: true,
+          instructorId: true,
+          instructor: { select: { user: { select: { email: true } } } },
+        },
+      });
+      if (!course) {
+        throw new NotFoundException(`No existe un curso con id ${courseId} en este workspace`);
+      }
+      if (!course.instructorId || !course.instructor) {
+        throw this.noInstructor();
+      }
+
+      const { count } = await tx.course.updateMany({
+        where: { id: courseId, instructorId: course.instructorId },
+        data: { instructorId: null },
+      });
+      if (count === 0) {
+        throw this.noInstructor();
+      }
+
+      await tx.auditEvent.create({
+        data: {
+          workspaceId,
+          authorUserId: authorId,
+          entityType: EntityType.course,
+          entityId: courseId,
+          description: `Usuario ${course.instructor.user.email} quitado como instructor del curso "${course.title}"`,
+        },
+      });
+    });
+  }
+
   async listForMember(
     userId: string,
     role: UserRole,
@@ -182,6 +219,10 @@ export class CoursesService {
         status: effectiveStatus(versions),
       })),
     };
+  }
+
+  private noInstructor(): ConflictException {
+    return new ConflictException('El curso no tiene instructor');
   }
 
   async create(

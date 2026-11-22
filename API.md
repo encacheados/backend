@@ -162,13 +162,23 @@ El backend publica el contrato en formato OpenAPI y una página de Swagger UI pa
 | `GET` | [`/api/me/workspaces`](#get-apimeworkspaces) | Token |
 | `GET` | [`/api/me/assignments`](#get-apimeassignments) | Token + workspace |
 | `GET` | [`/api/me/courses`](#get-apimecourses) | Token + workspace + colaborador o instructor |
+| `PATCH` | [`/api/me`](#patch-apime) | Token |
+| `PATCH` | [`/api/me/password`](#patch-apimepassword) | Token |
+| `GET` | [`/api/me/metrics`](#get-apimemetrics) | Token + workspace |
+| `POST` | [`/api/me/courses/{courseId}/modules/{moduleId}/open`](#post-apimecoursescourseidmodulesmoduleidopen) | Token + workspace + colaborador asignado |
+| `POST` | [`/api/me/courses/{courseId}/modules/{moduleId}/complete`](#post-apimecoursescourseidmodulesmoduleidcomplete) | Token + workspace + colaborador asignado |
+| `GET` | [`/api/me/certificates`](#get-apimecertificates) | Token + workspace |
+| `GET` | [`/api/me/certificates/{certificateId}/download`](#get-apimecertificatescertificateiddownload) | Token + workspace |
+| `POST` | [`/api/me/certificates/download`](#post-apimecertificatesdownload) | Token + workspace |
 | `GET` | [`/api/workspaces/context`](#get-apiworkspacescontext) | Token + workspace |
 | `GET` | [`/api/workspaces/members`](#get-apiworkspacesmembers) | Token + workspace + admin |
 | `GET` | [`/api/workspaces/members/lookup`](#get-apiworkspacesmemberslookup) | Token + workspace + admin |
 | `POST` | [`/api/workspaces/members`](#post-apiworkspacesmembers) | Token + workspace + admin |
+| `DELETE` | [`/api/workspaces/members/{userId}`](#delete-apiworkspacesmembersuserid) | Token + workspace + admin |
 | `GET` | [`/api/courses`](#get-apicourses) | Token + workspace + admin |
 | `POST` | [`/api/courses`](#post-apicourses) | Token + workspace + admin |
 | `POST` | [`/api/courses/:courseId/instructor`](#post-apicoursescourseidinstructor) | Token + workspace + admin |
+| `DELETE` | [`/api/courses/:courseId/instructor`](#delete-apicoursescourseidinstructor) | Token + workspace + admin |
 | `GET` | [`/api/courses/{courseId}`](#get-apicoursescourseid) | Token + workspace + instructor asignado o colaborador asignado |
 | `PATCH` | [`/api/courses/{courseId}`](#patch-apicoursescourseid) | Token + workspace + instructor asignado |
 | `GET` | [`/api/courses/{courseId}/evaluation`](#get-apicoursescourseidevaluation) | Token + workspace + instructor asignado o colaborador asignado |
@@ -511,6 +521,302 @@ Cada grupo viene ordenado por plazo (los sin plazo al final) y luego por título
 
 También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 
+### `PATCH /api/me`
+
+Edita el nombre y el email de la cuenta del usuario autenticado. **Requiere token.** No usa `X-Workspace-Id`: la cuenta es la misma en todos los workspaces. La contraseña se cambia con [`PATCH /api/me/password`](#patch-apimepassword).
+
+**Body:** todos opcionales, pero debe venir al menos uno. Las reglas son las mismas de [`POST /api/auth/signup`](#post-apiauthsignup).
+
+| Campo | Tipo | Reglas |
+|---|---|---|
+| `name` | string | No vacío. Se le quitan los espacios de los extremos. |
+| `email` | string | Email válido y no usado por otra cuenta. Se guarda en minúsculas y es el que se usa para iniciar sesión. |
+El `rut` no se puede cambiar y la contraseña no se cambia aquí: si viene `rut` o `password`, responde `400`.
+
+```json
+{ "name": "Ana María Rojas" }
+```
+
+**Respuesta `200 OK`**
+
+Devuelve el [usuario](#modelos-compartidos) actualizado:
+
+```json
+{
+  "id": "6f1c2b9e-3a4d-4e5f-8a7b-1c2d3e4f5a6b",
+  "name": "Ana María Rojas",
+  "email": "ana.rojas@andes.example",
+  "rut": "15234567-4"
+}
+```
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Envía al menos un campo para actualizar` | El body está vacío. |
+| `400` | `["email must be an email", ...]` | Algún campo no cumple sus reglas. |
+| `400` | `["property password should not exist"]` | Se envió `rut`, `password` u otro campo no documentado. |
+| `409` | `Ya existe un usuario con ese email` | Otra cuenta ya usa ese email. |
+
+También aplican los [errores comunes de rutas protegidas](#errores-comunes).
+
+### `PATCH /api/me/password`
+
+Cambia la contraseña del usuario autenticado, pidiendo la actual. **Requiere token.** No usa `X-Workspace-Id`.
+
+**Body**
+
+| Campo | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `currentPassword` | string | Sí | La contraseña vigente. |
+| `newPassword` | string | Sí | Entre 8 y 72 caracteres, igual que en [`POST /api/auth/signup`](#post-apiauthsignup). |
+
+```json
+{
+  "currentPassword": "secreto123",
+  "newPassword": "otra-clave-123"
+}
+```
+
+**Respuesta `204 No Content`**, sin body. Desde ese momento solo sirve la contraseña nueva para iniciar sesión.
+
+Cambiar la contraseña no invalida los tokens ya emitidos: siguen sirviendo hasta que vencen.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `La contraseña actual no es correcta` | `currentPassword` no coincide. No se cambia nada. |
+| `400` | `["newPassword must be longer than or equal to 8 characters", ...]` | Falta un campo o `newPassword` no cumple sus reglas. |
+
+Una contraseña actual incorrecta responde `400` y no `401`, para que el frontend no lo confunda con una sesión vencida.
+
+También aplican los [errores comunes de rutas protegidas](#errores-comunes).
+
+### `GET /api/me/metrics`
+
+Métricas personales del usuario autenticado en el workspace del header: cuántos cursos tiene en cada estado y el avance de cada uno. **Requiere token y `X-Workspace-Id`.**
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "summary": { "assigned": 3, "completed": 1, "overdueIncomplete": 1, "active": 1 },
+  "courses": [
+    {
+      "courseId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+      "courseVersionId": "8a7b6c5d-4e3f-4a2b-9c1d-0e9f8a7b6c5d",
+      "assignmentId": "1",
+      "title": "Protección de datos personales",
+      "state": "overdue_incomplete",
+      "completedModules": 1,
+      "totalModules": 2,
+      "progressPercentage": 50,
+      "dueAt": "2026-10-31T02:59:00.000Z"
+    }
+  ]
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `summary` | object | Los [contadores](#modelos-compartidos) `assigned`, `completed`, `overdueIncomplete` y `active`. No cuentan las asignaciones revocadas y `assigned` es la suma de los otros tres. |
+| `courses[].courseId` | string (UUID) | Id del curso. |
+| `courses[].courseVersionId` | string (UUID) | Id de la versión asignada. |
+| `courses[].assignmentId` | string | Id de la asignación. |
+| `courses[].title` | string | Título del curso. |
+| `courses[].state` | string | [Seguimiento](#modelos-compartidos): `completed`, `overdue_incomplete` o `active`. |
+| `courses[].completedModules` | number | Módulos completados de la versión asignada. |
+| `courses[].totalModules` | number | Módulos de la versión asignada. |
+| `courses[].progressPercentage` | number | Entero de 0 a 100: `completedModules` sobre `totalModules`. `0` si la versión no tiene módulos. |
+| `courses[].dueAt` | string \| null | Plazo efectivo en ISO 8601 (UTC). `null` si no tiene plazo. |
+
+`courses` trae solo los cursos no revocados, ordenados por plazo (los sin plazo al final). Si el usuario no tiene asignaciones, devuelve los contadores en `0` y `courses: []`.
+
+**Errores:** solo los [comunes de rutas de workspace](#errores-comunes).
+
+---
+
+## Avance del colaborador
+
+El colaborador registra su avance módulo a módulo. Ambas rutas usan la asignación del usuario para el curso y exigen que el módulo sea de la versión asignada. Ninguna recibe body.
+
+| Acción | Activa | Vencida sin completar (`overdue_read_only`) | Revocada |
+|---|---|---|---|
+| Abrir un módulo | Sí | Sí | `403` |
+| Completar un módulo | Sí | `403` | `403` |
+
+**Regla de completado:** una asignación pasa a `completed` cuando tiene todos los módulos de su versión completados (y la versión tiene al menos uno) y, si la versión tiene preguntas, un intento con `passed = true`. Se evalúa al completar un módulo y al aprobar la evaluación. Una vez completada, no vuelve atrás.
+
+**Errores de la sección**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Validation failed (uuid is expected)` | `courseId` o `moduleId` no es un UUID. |
+| `403` | `No tienes acceso a este curso` | El usuario no tiene el curso asignado, o el curso no existe. |
+| `403` | `Ya no tienes acceso a este curso` | La asignación está revocada: ya no es miembro activo de ningún equipo con el curso. |
+| `404` | `El módulo no pertenece a la versión del curso que tienes asignada` | El módulo no existe o es de otra versión del curso. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+### `POST /api/me/courses/{courseId}/modules/{moduleId}/open`
+
+Registra que el colaborador abrió un módulo.
+
+- La primera vez crea el avance del módulo con su fecha de inicio. Las siguientes no cambian nada.
+- Si la asignación estaba `pending`, pasa a `in_progress` y guarda `startedAt`.
+- Se permite con la asignación vencida, para que pueda revisar el material.
+
+**Respuesta `204 No Content`**, sin body.
+
+**Errores:** solo los [de la sección](#avance-del-colaborador).
+
+### `POST /api/me/courses/{courseId}/modules/{moduleId}/complete`
+
+Marca un módulo como completado y revisa si el curso quedó completado.
+
+- Guarda la fecha de término del módulo. Si ya estaba completado, la conserva.
+- Si la asignación estaba `pending`, pasa a `in_progress`.
+- Aplica la [regla de completado](#avance-del-colaborador).
+- Si el curso queda completado, emite su [certificado](#certificados) en la misma transacción.
+
+**Respuesta `200 OK`**
+
+```json
+{ "progressPercentage": 100, "courseCompleted": true }
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `progressPercentage` | number | Entero de 0 a 100: módulos completados sobre módulos de la versión. |
+| `courseCompleted` | boolean | `true` si la asignación quedó completada, en esta llamada o antes. |
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `403` | `El plazo del curso venció; solo puedes revisar el material` | La asignación venció sin completarse. |
+
+También aplican los [errores de la sección](#avance-del-colaborador).
+
+---
+
+## Certificados
+
+Cada asignación completada tiene un certificado. Se emite al completar el curso, aunque se haya completado después del plazo, y no cambia después:
+
+- `issuedAt` es la fecha en que se completó la asignación.
+- `courseTitle` y el nombre de la persona se copian al emitir. Si después se renombra el curso o la persona, el certificado conserva los datos originales.
+- El PDF no se guarda: se genera en cada descarga con esos datos, el nombre actual del workspace, la fecha en hora de Chile y el id del certificado.
+
+Las tres rutas muestran solo los certificados del usuario autenticado en el workspace del header. Un colaborador revocado sigue viendo y descargando los suyos. Un miembro desactivado no puede entrar al workspace, así que no ve ninguno.
+
+**Nombre de archivo (`fileName`):** el título del curso sin tildes, en minúsculas, solo con letras `a-z`, números y guiones, con hasta 80 caracteres y la extensión `.pdf`. Si no queda ningún carácter válido, es `certificado.pdf`. Por ejemplo, `Inducción a Seguridad` queda como `induccion-a-seguridad.pdf`.
+
+### `GET /api/me/certificates`
+
+Lista los certificados del usuario, de forma paginada. **Requiere token y `X-Workspace-Id`.**
+
+**Query**
+
+| Parámetro | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `skip` | number | No | Entero mayor o igual a 0. Por defecto `0`. |
+| `take` | number | No | Entero entre 1 y 100. Por defecto `20`. |
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "certificates": [
+    {
+      "id": "6f1c2a4e-1b2c-4d5e-8f90-123456789abc",
+      "courseId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+      "courseTitle": "Inducción a Seguridad",
+      "issuedAt": "2026-10-25T12:00:00.000Z",
+      "fileName": "induccion-a-seguridad.pdf"
+    }
+  ],
+  "total": 1
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `certificates[].id` | string (UUID) | Id del certificado. Se usa para descargarlo. |
+| `certificates[].courseId` | string (UUID) | Id del curso. |
+| `certificates[].courseTitle` | string | Título del curso al emitir el certificado. |
+| `certificates[].issuedAt` | string | Fecha de emisión en ISO 8601 (UTC). |
+| `certificates[].fileName` | string | [Nombre del archivo](#certificados) al descargarlo. |
+| `total` | number | Cantidad de certificados del usuario, sin considerar `skip` ni `take`. |
+
+La lista viene ordenada del más reciente al más antiguo. Si el usuario no tiene certificados, devuelve `{ "certificates": [], "total": 0 }`.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["skip must not be less than 0", ...]` | `skip` no es un entero mayor o igual a 0. |
+| `400` | `["take must not be greater than 100", ...]` | `take` no es un entero entre 1 y 100. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+### `GET /api/me/certificates/{certificateId}/download`
+
+Descarga un certificado en PDF. **Requiere token y `X-Workspace-Id`.**
+
+**Respuesta `200 OK`**: el PDF, con estos headers:
+
+```
+Content-Type: application/pdf
+Content-Disposition: attachment; filename*=UTF-8''induccion-a-seguridad.pdf
+```
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Validation failed (uuid is expected)` | `certificateId` no es un UUID. |
+| `404` | `Certificado no encontrado` | El certificado no existe, es de otra persona o es de otro workspace. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+### `POST /api/me/certificates/download`
+
+Descarga varios certificados en un ZIP, con un PDF por certificado. **Requiere token y `X-Workspace-Id`.**
+
+**Body**
+
+```json
+{ "certificateIds": ["6f1c2a4e-1b2c-4d5e-8f90-123456789abc"] }
+```
+
+| Campo | Tipo | Requerido | Reglas |
+|---|---|---|---|
+| `certificateIds` | string[] | Sí | Entre 1 y 50 UUID, sin repetir. |
+
+**Respuesta `200 OK`**: el ZIP, con estos headers:
+
+```
+Content-Type: application/zip
+Content-Disposition: attachment; filename*=UTF-8''certificados.zip
+```
+
+Cada PDF lleva su [nombre de archivo](#certificados). Si dos certificados tienen el mismo nombre, se numeran: `induccion.pdf`, `induccion-2.pdf`.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `["certificateIds should not be empty"]` | La lista está vacía. |
+| `400` | `["certificateIds must contain no more than 50 elements"]` | Hay más de 50 ids. |
+| `400` | `["All certificateIds's elements must be unique"]` | Hay ids repetidos. |
+| `400` | `["each value in certificateIds must be a UUID"]` | Algún id no es un UUID. |
+| `404` | `Certificado no encontrado` | Alguno no existe, es de otra persona o es de otro workspace. No se descarga ninguno. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
 ---
 
 ## Workspace activo
@@ -683,6 +989,36 @@ Devuelve el usuario agregado:
 | `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo del workspace pero no es `admin`. |
 | `404` | `No existe un usuario con ese rut` | Ninguna cuenta tiene ese RUT. |
 | `409` | `El usuario ya es miembro del workspace` | El usuario ya tiene una membresía activa en el workspace. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+### `DELETE /api/workspaces/members/{userId}`
+
+Desactiva la membresía de una persona en el workspace. **Requiere token y ser `admin` activo del workspace.** Es un borrado lógico: la membresía queda con `status: inactive` y se guarda la fecha en `deactivatedAt`. No se borra la cuenta ni el historial.
+
+- **Acceso:** desde ese momento la persona recibe `403` en las rutas del workspace y el workspace deja de aparecer en su [`GET /api/me/workspaces`](#get-apimeworkspaces). Su cuenta y sus otros workspaces no cambian.
+- **Cursos:** si la persona era instructor de cursos del workspace, esos cursos quedan sin instructor (`instructor: null`), igual que con [`DELETE /api/courses/:courseId/instructor`](#delete-apicoursescourseidinstructor). Se registra un evento por curso. Hasta que se les asigne otro instructor, nadie puede editar su borrador ni publicarlos.
+- **Reactivar:** [`POST /api/workspaces/members`](#post-apiworkspacesmembers) con su RUT reactiva la membresía con el `role` que se envíe.
+- **Repetir:** si la membresía ya estaba inactiva, responde `204` sin cambios y mantiene la fecha original.
+- **Auditoría:** cada desactivación queda registrada como evento del workspace.
+- **Reactivar no devuelve los cursos:** al reactivar a la persona, sus cursos siguen sin instructor y hay que asignárselos de nuevo.
+
+**Parámetros de ruta**
+
+| Parámetro | Tipo | Descripción |
+|---|---|---|
+| `userId` | string (UUID) | Id del usuario, el mismo `id` de [`GET /api/workspaces/members`](#get-apiworkspacesmembers). |
+
+**Respuesta `204 No Content`**, sin body.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Validation failed (uuid is expected)` | `userId` no es un UUID. |
+| `400` | `No puedes desactivar tu propia membresía` | El `userId` es el del admin que hace la solicitud. |
+| `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo del workspace pero no es `admin`. |
+| `404` | `El usuario no es miembro del workspace` | La persona no tiene membresía en este workspace, activa ni inactiva. |
 
 También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 
@@ -859,6 +1195,27 @@ Asigna el instructor de un curso que aún no tiene uno, buscándolo por su RUT. 
 | `403` | `Solo se pueden agregar instructores del workspace a este cargo` | La persona del RUT no pertenece al workspace, no tiene rol `instructor` o su membresía está inactiva. |
 | `404` | `El curso o instructor seleccionado no existe` | El curso no existe, pertenece a otro workspace o ninguna cuenta tiene ese RUT. |
 | `409` | `Ya hay un instructor en este curso` | El curso ya tiene instructor, incluso si otra solicitud lo asignó al mismo tiempo. |
+
+También aplican los [errores comunes de rutas de workspace](#errores-comunes).
+
+### `DELETE /api/courses/:courseId/instructor`
+
+Quita al instructor del curso. **Requiere token, `X-Workspace-Id` y ser `admin` activo del workspace.** Sin body.
+
+- **Qué cambia:** el curso queda sin instructor (`instructor: null` en [`GET /api/courses`](#get-apicourses)), y la acción queda registrada como evento de auditoría con el email del instructor.
+- **Qué no cambia:** la persona sigue siendo instructor activo del workspace. Pierde el acceso a este curso: deja de verlo en [`GET /api/me/courses`](#get-apimecourses) y no lo puede editar.
+- **Después:** el curso se puede asignar a otro instructor, o al mismo, con [`POST /api/courses/:courseId/instructor`](#post-apicoursescourseidinstructor). Mientras no tenga instructor, nadie puede editar su borrador ni publicarlo.
+
+**Respuesta `204 No Content`**, sin body.
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Validation failed (uuid is expected)` | `courseId` no es un UUID. |
+| `403` | `Solo un administrador activo del workspace puede hacer esto` | El usuario es miembro activo pero no `admin`. |
+| `404` | `No existe un curso con id <courseId> en este workspace` | El curso no existe o pertenece a otro workspace. |
+| `409` | `El curso no tiene instructor` | El curso ya no tiene instructor, incluso si otra solicitud lo cambió al mismo tiempo. |
 
 También aplican los [errores comunes de rutas de workspace](#errores-comunes).
 

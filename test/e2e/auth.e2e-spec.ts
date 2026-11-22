@@ -114,4 +114,138 @@ describe('Auth (e2e)', () => {
       await signup({ ...randomUserData(), password, role: 'admin' }).expect(400);
     });
   });
+
+  describe('PATCH /api/me', () => {
+    const registered = async () => {
+      const account = newAccount();
+      const { body } = await signup({ ...account, password }).expect(201);
+      return { account, id: body.id as string, token: `Bearer ${body.accessToken}` };
+    };
+    const updateMe = (token: string, body: object) =>
+      request(app.getHttpServer()).patch('/api/me').set('Authorization', token).send(body);
+
+    it('edita los datos propios sin pedir X-Workspace-Id', async () => {
+      const { account, id, token } = await registered();
+
+      await updateMe(token, { name: 'Nombre Nuevo' }).expect(200, {
+        id,
+        name: 'Nombre Nuevo',
+        email: account.email,
+        rut: account.rut,
+      });
+    });
+
+    it('normaliza el email nuevo y permite iniciar sesión con él', async () => {
+      const { token } = await registered();
+      const email = newAccount().email;
+
+      await updateMe(token, { email: `  ${email.toUpperCase()} ` }).expect(200);
+
+      await request(app.getHttpServer())
+        .post('/api/auth/login')
+        .send({ email, password })
+        .expect(200);
+    });
+
+    it('responde 400 si se intenta cambiar la contraseña', async () => {
+      const { account, token } = await registered();
+
+      await updateMe(token, { password: 'otra-clave-123' }).expect(400);
+
+      await request(app.getHttpServer())
+        .post('/api/auth/login')
+        .send({ email: account.email, password })
+        .expect(200);
+    });
+
+    it('no expone la contraseña en la respuesta', async () => {
+      const { token } = await registered();
+
+      const { body } = await updateMe(token, { name: 'Nombre Nuevo' }).expect(200);
+
+      expect(body).not.toHaveProperty('password');
+      expect(body).not.toHaveProperty('passHash');
+    });
+
+    it('responde 400 si se intenta cambiar el rut', async () => {
+      const { account, id, token } = await registered();
+
+      await updateMe(token, { rut: newAccount().rut }).expect(400);
+
+      await expect(prisma.user.findUnique({ where: { id } })).resolves.toMatchObject({
+        rut: account.rut,
+      });
+    });
+
+    it('responde 400 si el body está vacío', async () => {
+      const { token } = await registered();
+
+      await updateMe(token, {}).expect(400);
+    });
+
+    it('responde 400 si algún campo no cumple sus reglas', async () => {
+      const { token } = await registered();
+
+      await updateMe(token, { email: 'no-es-email' }).expect(400);
+      await updateMe(token, { name: '   ' }).expect(400);
+    });
+
+    it('responde 409 si otra cuenta ya usa ese email', async () => {
+      const { token } = await registered();
+      const other = await registered();
+
+      await updateMe(token, { email: other.account.email }).expect(409);
+    });
+
+    it('responde 401 sin token', async () => {
+      await request(app.getHttpServer()).patch('/api/me').send({ name: 'x' }).expect(401);
+    });
+  });
+
+  describe('PATCH /api/me/password', () => {
+    const registered = async () => {
+      const account = newAccount();
+      const { body } = await signup({ ...account, password }).expect(201);
+      return { account, token: `Bearer ${body.accessToken}` };
+    };
+    const changePassword = (token: string, body: object) =>
+      request(app.getHttpServer()).patch('/api/me/password').set('Authorization', token).send(body);
+    const login = (email: string, pass: string) =>
+      request(app.getHttpServer()).post('/api/auth/login').send({ email, password: pass });
+
+    it('cambia la contraseña y deja de aceptar la anterior', async () => {
+      const { account, token } = await registered();
+
+      await changePassword(token, { currentPassword: password, newPassword: 'otra-clave-123' })
+        .expect(204, '');
+
+      await login(account.email, 'otra-clave-123').expect(200);
+      await login(account.email, password).expect(401);
+    });
+
+    it('responde 400 sin cambiarla si la contraseña actual no es correcta', async () => {
+      const { account, token } = await registered();
+
+      await changePassword(token, { currentPassword: 'incorrecta', newPassword: 'otra-clave-123' })
+        .expect(400)
+        .expect(({ body }) => expect(body.message).toBe('La contraseña actual no es correcta'));
+
+      await login(account.email, password).expect(200);
+    });
+
+    it('responde 400 si falta la contraseña actual o la nueva no cumple sus reglas', async () => {
+      const { token } = await registered();
+
+      await changePassword(token, { newPassword: 'otra-clave-123' }).expect(400);
+      await changePassword(token, { currentPassword: password, newPassword: 'corta' }).expect(400);
+      await changePassword(token, { currentPassword: password }).expect(400);
+    });
+
+    it('responde 401 sin token', async () => {
+      await request(app.getHttpServer())
+        .patch('/api/me/password')
+        .send({ currentPassword: password, newPassword: 'otra-clave-123' })
+        .expect(401);
+    });
+  });
 });
