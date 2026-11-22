@@ -135,7 +135,8 @@ model UserWorkspace {
   teamCoursesMade TeamCourse[]
   reminderDeliveries ReminderDelivery[]
   coursesTaught Course[] @relation("CourseInstructor")
-  complianceAudits  ComplianceAudit[]
+  complianceAudits  ComplianceAudit[] @relation("AuditAuditor")
+  complianceAuditsCreated ComplianceAudit[] @relation("AuditCreator")
 
   @@id([userId, workspaceId])
   @@index([workspaceId])
@@ -456,15 +457,18 @@ model ComplianceAudit {
   auditorId   String   @map("auditor_id") @db.Uuid
   capturedAt  DateTime @default(now()) @map("captured_at") @db.Timestamptz
   uniqueMemberCount Int @map("unique_member_count")
+  createdById String?  @map("created_by_id") @db.Uuid
 
-  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Restrict, map: "fk_compliance_audits_workspace")
-  auditor   UserWorkspace @relation(fields: [auditorId, workspaceId], references: [userId, workspaceId], onDelete: Restrict, map: "fk_compliance_audits_auditor")
+  workspace Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Restrict, map: "fk_compliance_audits_workspace")
+  auditor   UserWorkspace  @relation("AuditAuditor", fields: [auditorId, workspaceId], references: [userId, workspaceId], onDelete: Restrict, map: "fk_compliance_audits_auditor")
+  createdBy UserWorkspace? @relation("AuditCreator", fields: [createdById, workspaceId], references: [userId, workspaceId], onDelete: Restrict, map: "fk_compliance_audits_created_by")
 
   targets ComplianceAuditTarget[]
 
   @@unique([id, workspaceId], map: "compliance_audits_id_workspace_id_key")
   @@index([workspaceId, capturedAt(sort: Desc)])
   @@index([auditorId, workspaceId])
+  @@index([createdById, workspaceId])
   @@map("compliance_audits")
 }
 

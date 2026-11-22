@@ -103,3 +103,59 @@ export class AuditDetail {
   @ApiProperty({ type: [AuditTargetDetail], description: 'Un registro por par equipo-curso' })
   targets!: AuditTargetDetail[];
 }
+
+export class AuditTeamsCourse {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  title!: string;
+
+  @ApiProperty({
+    format: 'uuid',
+    nullable: true,
+    type: String,
+    description: 'Versión publicada que se usará en la fotografía; null si el curso no tiene una',
+  })
+  courseVersionId!: string | null;
+}
+
+export class AuditTeamOption {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  name!: string;
+
+  @ApiProperty({ type: 'integer', minimum: 1 })
+  activeCollaboratorCount!: number;
+
+  dueAt!: Date | null;
+}
+
+export class AuditTeamsResponse {
+  course!: AuditTeamsCourse;
+
+  @ApiProperty({
+    type: [AuditTeamOption],
+    description: 'Equipos con la versión publicada asignada y al menos un colaborador activo',
+  })
+  teams!: AuditTeamOption[];
+}
+
+export class AuditAuditor {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  name!: string;
+}
+
+export class CreatedAudit {
+  @ApiProperty({ format: 'uuid' })
+  id!: string;
+
+  capturedAt!: Date;
+  auditor!: AuditAuditor;
+  course!: AuditCourseVersion;
+
+  @ApiProperty({ type: [AuditTeam] })
+  teams!: AuditTeam[];
+}

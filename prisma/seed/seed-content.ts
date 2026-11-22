@@ -7,8 +7,7 @@ import {
   UserStatus,
   VersionStatus,
 } from '../../src/generated/prisma/client';
-import { isCompletedOnTime } from '../../src/assignments/assignment-state';
-import { isPastDue } from '../../src/assignments/due-dates';
+import { buildTargetCounts } from '../../src/audits/audit-snapshot';
 import type { StorageService } from '../../src/storage/storage.service';
 import { samplePdf } from './sample-pdf';
 import {
@@ -507,15 +506,12 @@ async function seedAudit(
   });
 
   const { dueAt } = teamCourse;
-  const completed = assignments.filter(({ status }) => status === AssignmentStatus.completed);
-  const completedOnTime = completed.filter((a) => isCompletedOnTime({ ...a, dueAt })).length;
-  const pending = assignments.length - completed.length;
-  const overdueIncomplete = isPastDue(dueAt, ctx.now) ? pending : 0;
 
   await tx.complianceAudit.create({
     data: {
       workspaceId,
       auditorId,
+      createdById: scope.authorId,
       capturedAt: ctx.now,
       uniqueMemberCount: new Set(assignments.map(({ userId }) => userId)).size,
       targets: {
@@ -526,11 +522,7 @@ async function seedAudit(
           courseVersionId: version.id,
           courseTitle: spec.course,
           dueAt,
-          assigned: assignments.length,
-          completedOnTime,
-          completedLate: completed.length - completedOnTime,
-          overdueIncomplete,
-          inProgress: pending - overdueIncomplete,
+          ...buildTargetCounts(assignments, dueAt, ctx.now),
         },
       },
     },

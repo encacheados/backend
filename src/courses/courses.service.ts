@@ -16,6 +16,7 @@ import {
 } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
+import { buildAuditEligibleTeamCourseWhere } from '../audits/audit-eligibility';
 import { NO_DRAFT_MESSAGE } from './access/course-api-errors';
 import { CourseAccessService } from './access/course-access.service';
 import { ReadableCourse } from './access/course-access.types';
@@ -65,11 +66,20 @@ export class CoursesService {
     private readonly collaboratorCourses: CollaboratorCoursesService,
   ) {}
 
-  async list({ status, hasInstructor, skip, take }: ListCoursesQueryDto): Promise<CourseList> {
+  async list({
+    status,
+    hasInstructor,
+    auditEligible,
+    skip,
+    take,
+  }: ListCoursesQueryDto): Promise<CourseList> {
     const where: Prisma.CourseWhereInput = {
       ...(status && effectiveStatusFilter(status)),
       ...(hasInstructor !== undefined && {
         instructorId: hasInstructor ? { not: null } : null,
+      }),
+      ...(auditEligible && {
+        AND: [{ versions: { some: { teamCourses: { some: buildAuditEligibleTeamCourseWhere() } } } }],
       }),
     };
     const [courses, total] = await this.tenantPrisma.$transaction([

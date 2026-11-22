@@ -1,3 +1,4 @@
+import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsEnum, IsOptional } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
@@ -14,4 +15,12 @@ export class ListCoursesQueryDto extends PaginationQueryDto {
   @Transform(({ value }) => BOOLEAN_VALUES[value] ?? value)
   @IsBoolean()
   hasInstructor?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'true: solo cursos con un equipo asignado a su versión publicada que tenga colaboradores activos',
+  })
+  @IsOptional()
+  @Transform(({ value }) => BOOLEAN_VALUES[value] ?? value)
+  @IsBoolean()
+  auditEligible?: boolean;
 }

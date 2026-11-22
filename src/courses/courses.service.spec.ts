@@ -9,6 +9,7 @@ import { Test } from '@nestjs/testing';
 import { Prisma, UserRole } from '../generated/prisma/client';
 import { TENANT_PRISMA } from '../prisma/tenant-prisma';
 import { CourseAccessService } from './access/course-access.service';
+import { buildAuditEligibleTeamCourseWhere } from '../audits/audit-eligibility';
 import { effectiveStatusFilter } from './access/course-status';
 import { CollaboratorCoursesService } from '../collaborator-courses/collaborator-courses.service';
 import { CoursesService } from './courses.service';
@@ -120,6 +121,27 @@ describe('CoursesService', () => {
           where: { ...effectiveStatusFilter('published'), instructorId: null },
         }),
       );
+    });
+
+    it('con auditEligible combina el estado con los cursos que tienen equipos auditables', async () => {
+      mockCourses([]);
+
+      await service.list({ ...page, status: 'published', auditEligible: true });
+
+      const where = {
+        ...effectiveStatusFilter('published'),
+        AND: [{ versions: { some: { teamCourses: { some: buildAuditEligibleTeamCourseWhere() } } } }],
+      };
+      expect(tenantPrisma.course.findMany).toHaveBeenCalledWith(expect.objectContaining({ where }));
+      expect(tenantPrisma.course.count).toHaveBeenCalledWith({ where });
+    });
+
+    it('con auditEligible false no filtra por equipos auditables', async () => {
+      mockCourses([]);
+
+      await service.list({ ...page, auditEligible: false });
+
+      expect(tenantPrisma.course.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: {} }));
     });
 
     it('aplica la paginación recibida', async () => {
