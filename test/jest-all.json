@@ -4,7 +4,10 @@
   "roots": ["<rootDir>/src", "<rootDir>/test"],
   "testRegex": ".*\\.(spec|integration-spec|e2e-spec)\\.ts$",
   "transform": {
-    "^.+\\.ts$": "ts-jest"
+    "^.+\\.ts$": [
+      "ts-jest",
+      { "astTransformers": { "before": ["<rootDir>/test/support/swagger-plugin.transformer.js"] } }
+    ]
   },
   "collectCoverageFrom": ["src/**/*.ts", "!src/main.ts"],
   "coverageDirectory": "coverage/all",

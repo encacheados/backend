@@ -8,8 +8,10 @@ import {
 import { Test } from '@nestjs/testing';
 import { Prisma, UserRole } from '../generated/prisma/client';
 import { TENANT_PRISMA } from '../prisma/tenant-prisma';
-import { CourseAccessService } from './course-access.service';
-import { effectiveStatusFilter } from './course-status';
+import { CourseAccessService } from './access/course-access.service';
+import { buildAuditEligibleTeamCourseWhere } from '../audits/audit-eligibility';
+import { effectiveStatusFilter } from './access/course-status';
+import { CollaboratorCoursesService } from '../collaborator-courses/collaborator-courses.service';
 import { CoursesService } from './courses.service';
 
 function prismaError(code: string): Prisma.PrismaClientKnownRequestError {
@@ -31,6 +33,7 @@ describe('CoursesService', () => {
     auditEvent: { create: jest.fn(), createMany: jest.fn() },
   };
   const courseAccess = { resolveReadable: jest.fn(), findDraft: jest.fn() };
+  const collaboratorCourses = { listGroupedByStatus: jest.fn() };
   const tenantPrisma = {
     $transaction: jest.fn(),
     course: { findMany: jest.fn(), count: jest.fn() },
@@ -55,6 +58,7 @@ describe('CoursesService', () => {
         CoursesService,
         { provide: TENANT_PRISMA, useValue: tenantPrisma },
         { provide: CourseAccessService, useValue: courseAccess },
+        { provide: CollaboratorCoursesService, useValue: collaboratorCourses },
       ],
     }).compile();
     service = moduleRef.get(CoursesService);
@@ -119,6 +123,27 @@ describe('CoursesService', () => {
       );
     });
 
+    it('con auditEligible combina el estado con los cursos que tienen equipos auditables', async () => {
+      mockCourses([]);
+
+      await service.list({ ...page, status: 'published', auditEligible: true });
+
+      const where = {
+        ...effectiveStatusFilter('published'),
+        AND: [{ versions: { some: { teamCourses: { some: buildAuditEligibleTeamCourseWhere() } } } }],
+      };
+      expect(tenantPrisma.course.findMany).toHaveBeenCalledWith(expect.objectContaining({ where }));
+      expect(tenantPrisma.course.count).toHaveBeenCalledWith({ where });
+    });
+
+    it('con auditEligible false no filtra por equipos auditables', async () => {
+      mockCourses([]);
+
+      await service.list({ ...page, auditEligible: false });
+
+      expect(tenantPrisma.course.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: {} }));
+    });
+
     it('aplica la paginación recibida', async () => {
       mockCourses([]);
 
@@ -163,6 +188,69 @@ describe('CoursesService', () => {
       const { courses } = await service.list(page);
 
       expect(courses[0].instructor).toBeNull();
+    });
+  });
+
+  describe('removeInstructor', () => {
+    const instructorId = '3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70';
+    const removeInstructor = () => service.removeInstructor(adminId, workspaceId, courseId);
+
+    beforeEach(() => {
+      tx.course.findUnique.mockResolvedValue({
+        title: dto.title,
+        instructorId,
+        instructor: { user: { email: 'ana@trace.cl' } },
+      });
+      tx.course.updateMany.mockResolvedValue({ count: 1 });
+    });
+
+    it('deja el curso sin instructor solo si sigue siendo el mismo instructor', async () => {
+      await expect(removeInstructor()).resolves.toBeUndefined();
+      expect(tx.course.updateMany).toHaveBeenCalledWith({
+        where: { id: courseId, instructorId },
+        data: { instructorId: null },
+      });
+    });
+
+    it('registra un evento de auditoría con el admin como autor', async () => {
+      await removeInstructor();
+      expect(tx.auditEvent.create).toHaveBeenCalledWith({
+        data: {
+          workspaceId,
+          authorUserId: adminId,
+          entityType: 'course',
+          entityId: courseId,
+          description: `Usuario ana@trace.cl quitado como instructor del curso "${dto.title}"`,
+        },
+      });
+    });
+
+    it('responde 404 sin cambios si el curso no existe', async () => {
+      tx.course.findUnique.mockResolvedValue(null);
+
+      await expect(removeInstructor()).rejects.toBeInstanceOf(NotFoundException);
+      expect(tx.course.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('responde 409 sin cambios si el curso no tiene instructor', async () => {
+      tx.course.findUnique.mockResolvedValue({
+        title: dto.title,
+        instructorId: null,
+        instructor: null,
+      });
+
+      await expect(removeInstructor()).rejects.toThrow(
+        new ConflictException('El curso no tiene instructor'),
+      );
+      expect(tx.course.updateMany).not.toHaveBeenCalled();
+      expect(tx.auditEvent.create).not.toHaveBeenCalled();
+    });
+
+    it('responde 409 sin auditoría si otra solicitud cambió el instructor', async () => {
+      tx.course.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(removeInstructor()).rejects.toBeInstanceOf(ConflictException);
+      expect(tx.auditEvent.create).not.toHaveBeenCalled();
     });
   });
 
@@ -277,20 +365,13 @@ describe('CoursesService', () => {
       );
     });
 
-    it('filtra por asignaciones no expiradas a quien es colaborador', async () => {
-      tenantPrisma.course.findMany.mockResolvedValue([]);
+    it('entrega al colaborador sus cursos agrupados por estado', async () => {
+      const groups = { completed: [], inProgress: [], blocked: [] };
+      collaboratorCourses.listGroupedByStatus.mockResolvedValue(groups);
 
-      await service.listForMember(userId, UserRole.collaborator);
-
-      expect(tenantPrisma.course.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: {
-            versions: {
-              some: { assignments: { some: { userId, status: { not: 'expired' } } } },
-            },
-          },
-        }),
-      );
+      await expect(service.listForMember(userId, UserRole.collaborator)).resolves.toBe(groups);
+      expect(collaboratorCourses.listGroupedByStatus).toHaveBeenCalledWith(userId);
+      expect(tenantPrisma.course.findMany).not.toHaveBeenCalled();
     });
 
     it('rechaza a un administrador sin consultar los cursos', async () => {

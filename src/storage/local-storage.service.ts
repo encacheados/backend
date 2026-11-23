@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import {
   DOWNLOAD_URL_EXPIRATION,
   DownloadUrl,
+  FileDisposition,
   MS_PER_SECOND,
   ObjectMetadata,
   StorageService,
@@ -52,8 +53,13 @@ export class LocalStorageService extends StorageService {
     }
   }
 
-  async getDownloadUrl(key: string, fileName: string): Promise<DownloadUrl> {
-    const url = `${this.urlFor(key)}?name=${encodeURIComponent(fileName)}`;
+  async getDownloadUrl(
+    key: string,
+    fileName: string,
+    disposition: FileDisposition = 'attachment',
+  ): Promise<DownloadUrl> {
+    const inlineParam = disposition === 'inline' ? '&disposition=inline' : '';
+    const url = `${this.urlFor(key)}?name=${encodeURIComponent(fileName)}${inlineParam}`;
     const expiresAt = new Date(Date.now() + DOWNLOAD_URL_EXPIRATION * MS_PER_SECOND);
     return { url, expiresAt };
   }

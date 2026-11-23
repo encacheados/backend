@@ -9,6 +9,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { AppModule } from '../../src/app.module';
 import { configureApp } from '../../src/app.setup';
+import { QuestionResponse } from '../../src/courses/questions/course-question.response';
 import { VersionStatus } from '../../src/generated/prisma/client';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { LocalStorageService } from '../../src/storage/local-storage.service';
@@ -169,6 +170,7 @@ describe('Edición de cursos (e2e)', () => {
             mimeType: 'application/pdf',
             size: pdf.length,
             url: expect.stringContaining('/api/local-storage/'),
+            previewUrl: expect.stringContaining('/api/local-storage/'),
           },
         },
       ]);
@@ -211,14 +213,17 @@ describe('Edición de cursos (e2e)', () => {
         const published = await prisma.courseVersion.findFirstOrThrow({
           where: { courseId, status: VersionStatus.published },
         });
-        await prisma.courseAssignment.create({
-          data: {
-            workspaceId: data.workspaceA,
-            teamId: data.teamA,
-            userId: data.collaboratorA,
-            assignedBy: data.adminA,
-            courseVersionId: published.id,
-          },
+        const link = {
+          workspaceId: data.workspaceA,
+          assignedBy: data.adminA,
+          courseVersionId: published.id,
+        };
+        await prisma.courseAssignment.create({ data: { ...link, userId: data.collaboratorA } });
+        await call('get', `/courses/${courseId}/questions`, 'collaboratorA').expect(403);
+
+        await prisma.teamCourse.create({ data: { ...link, teamId: data.teamA } });
+        await prisma.teamUser.create({
+          data: { teamId: data.teamA, userId: data.collaboratorA, workspaceId: data.workspaceA },
         });
 
         const { body } = await call('get', `/courses/${courseId}/questions`, 'collaboratorA').expect(200);
@@ -229,6 +234,68 @@ describe('Edición de cursos (e2e)', () => {
         await call('get', `/courses/${courseId}/evaluation`, 'collaboratorA').expect(200);
         const course = await call('get', `/courses/${courseId}`, 'collaboratorA').expect(200);
         expect(course.body).not.toHaveProperty('readiness');
+      });
+
+      it('rinde la evaluación después de completar los módulos', async () => {
+        const path = `/courses/${courseId}/evaluation/attempts`;
+        const { body: questions } = await call('get', `/courses/${courseId}/questions`, 'collaboratorA');
+        const answerWith = (content: string) => ({
+          answers: [
+            {
+              questionId: questions[0].id,
+              optionId: questions[0].options.find((option: { content: string }) => option.content === content).id,
+            },
+          ],
+        });
+        const assignment = await prisma.courseAssignment.findFirstOrThrow({
+          where: { userId: data.collaboratorA, courseVersion: { courseId } },
+        });
+
+        await call('post', path, 'instructorA').send(answerWith('HAVING')).expect(403);
+        const blocked = await call('post', path, 'collaboratorA').send(answerWith('HAVING')).expect(409);
+        expect(blocked.body.message).toBe('Debes completar todos los módulos antes de rendir la evaluación');
+
+        const completed = await call('post', `/me/courses/${courseId}/modules/${moduleId}/complete`, 'collaboratorA')
+          .expect(200);
+        expect(completed.body).toEqual({ progressPercentage: 100, courseCompleted: false });
+
+        const failed = await call('post', path, 'collaboratorA').send(answerWith('WHERE')).expect(201);
+        expect(failed.body).toEqual({
+          attemptNumber: 1,
+          score: 0,
+          passed: false,
+          passingScore: 40,
+          attemptsLeft: 1,
+        });
+        await expect(
+          prisma.courseAssignment.findUniqueOrThrow({ where: { id: assignment.id } }),
+        ).resolves.toMatchObject({ status: 'in_progress', completedAt: null });
+
+        const passed = await call('post', path, 'collaboratorA').send(answerWith('HAVING')).expect(201);
+        expect(passed.body).toMatchObject({ attemptNumber: 2, score: 100, passed: true, attemptsLeft: 0 });
+        await expect(
+          prisma.courseAssignment.findUniqueOrThrow({ where: { id: assignment.id } }),
+        ).resolves.toMatchObject({ status: 'completed', completedAt: expect.any(Date) });
+        await expect(
+          prisma.certificate.count({ where: { assignmentId: assignment.id } }),
+        ).resolves.toBe(1);
+
+        await call('post', path, 'collaboratorA').send(answerWith('HAVING')).expect(409);
+      });
+
+      it('al salir del equipo pierde el acceso aunque conserve su asignación', async () => {
+        await prisma.teamUser.updateMany({
+          where: { teamId: data.teamA, userId: data.collaboratorA, leftAt: null },
+          data: { leftAt: new Date() },
+        });
+
+        await call('get', `/courses/${courseId}`, 'collaboratorA').expect(403);
+        await call('get', `/courses/${courseId}/modules`, 'collaboratorA').expect(403);
+        await call('get', `/courses/${courseId}/questions`, 'collaboratorA').expect(403);
+        await call('get', `/courses/${courseId}/evaluation`, 'collaboratorA').expect(403);
+        await expect(
+          prisma.courseAssignment.count({ where: { userId: data.collaboratorA } }),
+        ).resolves.toBe(1);
       });
     });
   });
@@ -296,6 +363,42 @@ describe('Edición de cursos (e2e)', () => {
       expect(modules.body.map(({ id }: { id: string }) => id)).toEqual([moduleId]);
       const remaining = await call('get', `/courses/${courseId}/questions`, 'instructorA').expect(200);
       expect(remaining.body).toEqual([]);
+    });
+
+    it('edita varias preguntas a la vez y solo reemplaza las opciones que cambiaron', async () => {
+      const path = `/courses/${courseId}/questions`;
+      const { body: first } = await call('post', path, 'instructorA').send(question).expect(201);
+      const { body: second } = await call('post', path, 'instructorA').send(question).expect(201);
+      const toInput = ({ id, prompt, options }: QuestionResponse) => ({
+        id,
+        prompt,
+        options: options.map(({ content, isCorrect }) => ({ content, isCorrect })),
+      });
+      const changedOptions = [
+        { content: 'Nueva correcta', isCorrect: true },
+        { content: 'Nueva incorrecta', isCorrect: false },
+      ];
+
+      const { body } = await call('patch', path, 'instructorA')
+        .send({
+          questions: [
+            { ...toInput(first), prompt: 'Enunciado editado' },
+            { ...toInput(second), options: changedOptions },
+          ],
+        })
+        .expect(200);
+
+      expect(body).toEqual([
+        { ...first, prompt: 'Enunciado editado' },
+        {
+          ...second,
+          options: changedOptions.map((option) => ({ ...option, id: expect.any(String) })),
+        },
+      ]);
+      await call('patch', path, 'adminA').send({ questions: [toInput(first)] }).expect(403);
+      await call('patch', path, 'instructorA')
+        .send({ questions: [{ ...toInput(first), id: randomUUID() }] })
+        .expect(404);
     });
 
     it('borrar un módulo con archivo también borra el archivo', async () => {

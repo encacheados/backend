@@ -1,18 +1,11 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
-import { UserResponse, UsersService } from '../users/users.service';
+import { UsersService } from '../users/users.service';
 import { AccessTokenPayload } from './authenticated-user';
 import { LoginDto } from './dto/login.dto';
 import { CreateUserDto } from '../users/dto/create-user.dto';
-
-export interface LoginResponse {
-  accessToken: string;
-}
-
-export interface SignupResponse extends UserResponse {
-  accessToken: string
-}
+import { LoginResponse, SignupResponse } from './auth.response';
 
 @Injectable()
 export class AuthService {

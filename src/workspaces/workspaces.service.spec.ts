@@ -1,4 +1,4 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Prisma } from '../generated/prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -13,8 +13,14 @@ function prismaError(code: string): Prisma.PrismaClientKnownRequestError {
 describe('WorkspacesService', () => {
   let service: WorkspacesService;
   const tx = {
-    userWorkspace: { findUnique: jest.fn(), create: jest.fn(), update: jest.fn() },
-    auditEvent: { create: jest.fn() },
+    userWorkspace: {
+      findUnique: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    },
+    course: { findMany: jest.fn(), updateMany: jest.fn() },
+    auditEvent: { create: jest.fn(), createMany: jest.fn() },
   };
   const prisma = { userWorkspace: { findMany: jest.fn() }, workspace: { findUnique: jest.fn() } };
   const tenantPrisma = {
@@ -263,6 +269,26 @@ describe('WorkspacesService', () => {
       },
     );
 
+    it('filtra a los miembros con al menos una asignación en la página y el total si hasAssignments es true', async () => {
+      await service.listMembers({ ...query, hasAssignments: true });
+
+      const where = { status: undefined, role: undefined, assignments: { some: {} } };
+      expect(tenantPrisma.userWorkspace.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where }),
+      );
+      expect(tenantPrisma.userWorkspace.count).toHaveBeenCalledWith({ where });
+    });
+
+    it('no filtra por asignaciones si hasAssignments es false', async () => {
+      await service.listMembers({ ...query, hasAssignments: false });
+
+      const where = { status: undefined, role: undefined };
+      expect(tenantPrisma.userWorkspace.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where }),
+      );
+      expect(tenantPrisma.userWorkspace.count).toHaveBeenCalledWith({ where });
+    });
+
     it('combina los filtros de estado y rol', async () => {
       await service.listMembers({ ...query, status: 'inactive', role: 'instructor' });
 
@@ -305,6 +331,94 @@ describe('WorkspacesService', () => {
       tenantPrisma.$transaction.mockResolvedValue([[], 0]);
 
       await expect(service.listMembers(query)).resolves.toEqual({ members: [], total: 0 });
+    });
+  });
+
+  describe('deactivateMember', () => {
+    beforeEach(() => {
+      tx.course.findMany.mockResolvedValue([]);
+    });
+
+    it('desactiva la membresía activa y registra cuándo', async () => {
+      tx.userWorkspace.updateMany.mockResolvedValue({ count: 1 });
+
+      await expect(service.deactivateMember(workspaceId, adminId, userId)).resolves.toBeUndefined();
+      expect(tx.userWorkspace.updateMany).toHaveBeenCalledWith({
+        where: { userId, status: 'active' },
+        data: { status: 'inactive', deactivatedAt: expect.any(Date) },
+      });
+    });
+
+    it('registra un evento de auditoría con el admin como autor', async () => {
+      tx.userWorkspace.updateMany.mockResolvedValue({ count: 1 });
+
+      await service.deactivateMember(workspaceId, adminId, userId);
+      expect(tx.auditEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          workspaceId,
+          authorUserId: adminId,
+          entityType: 'user',
+          entityId: userId,
+        }),
+      });
+    });
+
+    it('quita a la persona como instructor de sus cursos y registra cada uno', async () => {
+      tx.userWorkspace.updateMany.mockResolvedValue({ count: 1 });
+      tx.course.findMany.mockResolvedValue([
+        { id: 'curso-1', title: 'Inducción' },
+        { id: 'curso-2', title: 'Seguridad' },
+      ]);
+
+      await service.deactivateMember(workspaceId, adminId, userId);
+      expect(tx.course.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { instructorId: userId } }),
+      );
+      expect(tx.course.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: ['curso-1', 'curso-2'] }, instructorId: userId },
+        data: { instructorId: null },
+      });
+      expect(tx.auditEvent.createMany).toHaveBeenCalledWith({
+        data: ['curso-1', 'curso-2'].map((entityId) =>
+          expect.objectContaining({ entityType: 'course', entityId, authorUserId: adminId }),
+        ),
+      });
+    });
+
+    it('no toca los cursos si la persona no es instructor de ninguno', async () => {
+      tx.userWorkspace.updateMany.mockResolvedValue({ count: 1 });
+
+      await service.deactivateMember(workspaceId, adminId, userId);
+      expect(tx.course.updateMany).not.toHaveBeenCalled();
+      expect(tx.auditEvent.createMany).not.toHaveBeenCalled();
+    });
+
+    it('no cambia nada si la membresía ya estaba inactiva', async () => {
+      tx.userWorkspace.updateMany.mockResolvedValue({ count: 0 });
+      tx.userWorkspace.findUnique.mockResolvedValue({ status: 'inactive' });
+
+      await expect(service.deactivateMember(workspaceId, adminId, userId)).resolves.toBeUndefined();
+      expect(tx.auditEvent.create).not.toHaveBeenCalled();
+      expect(tx.course.findMany).not.toHaveBeenCalled();
+    });
+
+    it('responde 404 si la persona no es miembro del workspace', async () => {
+      tx.userWorkspace.updateMany.mockResolvedValue({ count: 0 });
+      tx.userWorkspace.findUnique.mockResolvedValue(null);
+
+      await expect(service.deactivateMember(workspaceId, adminId, userId)).rejects.toThrow(
+        new NotFoundException('El usuario no es miembro del workspace'),
+      );
+      expect(tx.userWorkspace.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: membershipKey }),
+      );
+    });
+
+    it('responde 400 sin tocar la base si el admin intenta desactivarse a sí mismo', async () => {
+      await expect(service.deactivateMember(workspaceId, adminId, adminId)).rejects.toThrow(
+        new BadRequestException('No puedes desactivar tu propia membresía'),
+      );
+      expect(tenantPrisma.$transaction).not.toHaveBeenCalled();
     });
   });
 

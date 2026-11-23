@@ -1,3 +1,4 @@
+import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsEmail, IsNotEmpty, IsString, MaxLength, MinLength } from 'class-validator';
 import { IsRut } from '../../common/rut/is-rut.decorator';
@@ -16,6 +17,10 @@ export class CreateUserDto {
   @IsEmail()
   email!: string;
 
+  @ApiProperty({
+    example: '18.567.890-K',
+    description: 'RUT válido; acepta puntos y se normaliza a 18567890-K',
+  })
   @Transform(({ value }) => (typeof value === 'string' ? normalizeRut(value) : value))
   @IsRut()
   rut!: string;

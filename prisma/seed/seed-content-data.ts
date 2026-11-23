@@ -1,4 +1,4 @@
-import { MAX_OPTIONS, MIN_OPTIONS } from '../../src/courses/course-readiness';
+import { MAX_OPTIONS, MIN_OPTIONS } from '../../src/courses/access/course-readiness';
 import {
   Problems,
   asArray,
@@ -14,7 +14,7 @@ import {
   parseEmail,
 } from './seed-parse';
 
-const MEMBER_ROLES = ['instructor', 'collaborator'] as const;
+const MEMBER_ROLES = ['instructor', 'collaborator', 'auditor'] as const;
 const VERSION_STATUSES = ['draft', 'published', 'retired'] as const;
 const PROGRESS_STATUSES = ['pending', 'in_progress', 'completed', 'expired'] as const;
 const DEFAULT_PASSING_SCORE = 70;
@@ -35,6 +35,8 @@ export interface SeedTeam {
   name: string;
   members: string[];
   formerMembers: string[];
+  // Se unen después de las asignaciones del equipo, así que quedan sin el curso.
+  recentMembers: string[];
 }
 
 export interface SeedModule {
@@ -87,11 +89,18 @@ export interface SeedAssignment {
   progress: SeedProgress[];
 }
 
+export interface SeedAudit {
+  auditor: string;
+  course: string;
+  team: string;
+}
+
 export interface SeedWorkspaceContent {
   members: SeedMember[];
   teams: SeedTeam[];
   courses: SeedCourse[];
   assignments: SeedAssignment[];
+  audits: SeedAudit[];
 }
 
 export function parseWorkspaceContent(
@@ -115,7 +124,36 @@ export function parseWorkspaceContent(
     parseCourse(raw, p, instructors, problems),
   );
   const assignments = parseAssignments(ws.assignments, `${path}.assignments`, teams, courses, problems);
-  return { members, teams, courses, assignments };
+  const auditors = new Set(
+    members.filter((m) => m.role === 'auditor' && m.active).map((m) => m.email),
+  );
+  const audits = parseAudits(ws.audits, `${path}.audits`, auditors, assignments, problems);
+  return { members, teams, courses, assignments, audits };
+}
+
+function parseAudits(
+  value: unknown,
+  path: string,
+  auditors: Set<string>,
+  assignments: SeedAssignment[],
+  problems: Problems,
+): SeedAudit[] {
+  return asOptionalArray(value, path, problems)
+    .map((raw, i) => {
+      const p = `${path}[${i}]`;
+      const entry = asObject(raw, p, problems);
+      if (!entry) return undefined;
+      const auditor = parseEmail(entry.auditor, `${p}.auditor`, problems);
+      const course = asText(entry.course, `${p}.course`, problems);
+      const team = asText(entry.team, `${p}.team`, problems);
+      if (!auditor || !course || !team) return undefined;
+      if (!auditors.has(auditor)) problems.push(`${p}.auditor: ${auditor} no es un auditor activo del workspace`);
+      if (!assignments.some((a) => a.course === course && a.team === team)) {
+        problems.push(`${p}: "${course}" no está asignado al equipo "${team}"`);
+      }
+      return { auditor, course, team };
+    })
+    .filter(isDefined);
 }
 
 function parseMembers(
@@ -171,7 +209,7 @@ function parseTeam(
   const team = asObject(raw, path, problems);
   if (!team) return undefined;
   const name = asText(team.name, `${path}.name`, problems);
-  const emailList = (field: 'members' | 'formerMembers') => {
+  const emailList = (field: 'members' | 'formerMembers' | 'recentMembers') => {
     const seen = new Set<string>();
     return asOptionalArray(team[field], `${path}.${field}`, problems)
       .map((value, i) => {
@@ -189,7 +227,11 @@ function parseTeam(
   };
   const members = emailList('members');
   const formerMembers = emailList('formerMembers');
-  return name ? { name, members, formerMembers } : undefined;
+  const recentMembers = emailList('recentMembers');
+  for (const email of recentMembers.filter((e) => members.includes(e))) {
+    problems.push(`${path}.recentMembers: ${email} ya está en members`);
+  }
+  return name ? { name, members, formerMembers, recentMembers } : undefined;
 }
 
 function parseCourse(
@@ -300,20 +342,28 @@ function parseAssignments(
   courses: SeedCourse[],
   problems: Problems,
 ): SeedAssignment[] {
+  const teamCourses = new Set<string>();
   const assigned = new Set<string>();
   return asOptionalArray(value, path, problems)
     .map((raw, i) => {
       const p = `${path}[${i}]`;
       const assignment = parseAssignment(raw, p, teams, courses, problems);
       if (!assignment) return undefined;
-      const team = teams.find((t) => t.name === assignment.team)!;
-      for (const email of team.members) {
-        const key = `${email}|${assignment.course}|${assignment.version}`;
-        if (assigned.has(key)) {
-          problems.push(`${p}: ${email} ya tiene asignada la versión ${assignment.version} de "${assignment.course}"`);
-        }
-        assigned.add(key);
+      const version = `la versión ${assignment.version} de "${assignment.course}"`;
+      const teamKey = `${assignment.team}|${assignment.course}|${assignment.version}`;
+      if (teamCourses.has(teamKey)) {
+        problems.push(`${p}: el equipo "${assignment.team}" ya tiene asignada ${version}`);
       }
+      teamCourses.add(teamKey);
+      // Una persona tiene una sola asignación por curso: la del primer equipo que se lo asigna.
+      const keyOf = (email: string) => `${email}|${assignment.course}`;
+      for (const { email } of assignment.progress) {
+        if (assigned.has(keyOf(email))) {
+          problems.push(`${p}: ${email} ya recibió "${assignment.course}" por otro equipo; su progreso va en esa asignación`);
+        }
+      }
+      const team = teams.find((t) => t.name === assignment.team)!;
+      for (const email of team.members) assigned.add(keyOf(email));
       return assignment;
     })
     .filter(isDefined);

@@ -9,13 +9,30 @@ describe('ListMembersQueryDto', () => {
     return { dto, errors: validateSync(dto, { whitelist: true, forbidNonWhitelisted: true }) };
   };
 
-  it('usa la paginación por defecto y no filtra por rol ni estado si no vienen en la query', () => {
+  it('usa la paginación por defecto y no filtra por rol, estado ni asignaciones si no vienen en la query', () => {
     const { dto, errors } = validate({});
 
     expect(errors).toHaveLength(0);
     expect(dto).toMatchObject({ skip: 0, take: 20 });
     expect(dto.role).toBeUndefined();
     expect(dto.status).toBeUndefined();
+    expect(dto.hasAssignments).toBeUndefined();
+  });
+
+  it.each([
+    ['true', true],
+    ['false', false],
+  ])('convierte hasAssignments "%s" a %s', (hasAssignments, expected) => {
+    const { dto, errors } = validate({ hasAssignments });
+
+    expect(errors).toHaveLength(0);
+    expect(dto.hasAssignments).toBe(expected);
+  });
+
+  it.each(['yes', '', 'TRUE', '1'])('rechaza hasAssignments "%s"', (hasAssignments) => {
+    const { errors } = validate({ hasAssignments });
+
+    expect(errors.map(({ property }) => property)).toEqual(['hasAssignments']);
   });
 
   it.each(['active', 'inactive'])('acepta el estado %s', (status) => {
@@ -31,7 +48,7 @@ describe('ListMembersQueryDto', () => {
     expect(errors.map(({ property }) => property)).toEqual(['status']);
   });
 
-  it.each(['admin', 'instructor', 'collaborator'])('acepta el rol %s', (role) => {
+  it.each(['admin', 'instructor', 'collaborator', 'auditor'])('acepta el rol %s', (role) => {
     const { dto, errors } = validate({ role });
 
     expect(errors).toHaveLength(0);
@@ -43,7 +60,7 @@ describe('ListMembersQueryDto', () => {
   });
 
   it('rechaza un rol que no existe', () => {
-    const { errors } = validate({ role: 'auditor' });
+    const { errors } = validate({ role: 'superadmin' });
 
     expect(errors.map(({ property }) => property)).toEqual(['role']);
   });

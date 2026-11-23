@@ -47,6 +47,22 @@ describe('ListCoursesQueryDto', () => {
     expect(errors.map(({ property }) => property)).toEqual(['hasInstructor']);
   });
 
+  it.each([
+    ['true', true],
+    ['false', false],
+  ])('convierte auditEligible "%s" al booleano correspondiente', (auditEligible, expected) => {
+    const { dto, errors } = validate({ auditEligible });
+
+    expect(errors).toHaveLength(0);
+    expect(dto.auditEligible).toBe(expected);
+  });
+
+  it('rechaza auditEligible que no es booleano', () => {
+    const { errors } = validate({ auditEligible: 'si' });
+
+    expect(errors.map(({ property }) => property)).toEqual(['auditEligible']);
+  });
+
   it('rechaza una paginación fuera de rango', () => {
     const { errors } = validate({ skip: '-1', take: '101' });
 

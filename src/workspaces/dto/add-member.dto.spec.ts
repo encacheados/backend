@@ -10,11 +10,11 @@ describe('AddMemberDto', () => {
     return { dto, errors: validateSync(dto, { whitelist: true, forbidNonWhitelisted: true }) };
   };
 
-  it('acepta el rut con el rol pedido', () => {
-    const { dto, errors } = validate({ rut, role: 'instructor' });
+  it.each(['instructor', 'auditor'])('acepta el rut con el rol %s', (role) => {
+    const { dto, errors } = validate({ rut, role });
 
     expect(errors).toHaveLength(0);
-    expect(dto).toMatchObject({ rut, role: 'instructor' });
+    expect(dto).toMatchObject({ rut, role });
   });
 
   it('usa el rol de colaborador si no viene un rol', () => {

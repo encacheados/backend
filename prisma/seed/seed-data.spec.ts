@@ -74,6 +74,7 @@ describe('parseSeedData', () => {
     expect(data.users).toHaveLength(3);
     expect(workspace.members[2]).toEqual({ email: 'luz@example.com', role: 'collaborator', active: false });
     expect(workspace.teams[0].formerMembers).toEqual([]);
+    expect(workspace.teams[0].recentMembers).toEqual([]);
     expect(workspace.courses[0]).toMatchObject({ passingScore: 70, maxAttempts: undefined });
     expect(workspace.assignments[0]).toMatchObject({ version: 1, dueInDays: -2 });
     expect(workspace.assignments[0].progress[0]).toMatchObject({ completedModules: 2, scores: [50, 80] });
@@ -82,7 +83,7 @@ describe('parseSeedData', () => {
   it('el contenido es opcional: sirve el formato antiguo de solo admins', () => {
     const data = validData();
     delete data.users;
-    const { members, teams, courses, assignments, ...rest } = ws(data);
+    const { members, teams, courses, assignments, audits, ...rest } = ws(data);
     data.organizations[0].workspaces[0] = rest;
 
     expect(parseSeedData(data).organizations[0].workspaces[0]).toMatchObject({
@@ -90,6 +91,7 @@ describe('parseSeedData', () => {
       teams: [],
       courses: [],
       assignments: [],
+      audits: [],
     });
   });
 
@@ -169,9 +171,27 @@ describe('parseSeedData', () => {
     ]);
   });
 
-  it('no asigna dos veces la misma versión a la misma persona', () => {
+  it('no asigna dos veces la misma versión al mismo equipo', () => {
     expect(problemsOf((d) => ws(d).assignments.push({ course: 'Curso', team: 'Equipo' }))).toContain(
-      'organizations[0].workspaces[0].assignments[1]: juan@example.com ya tiene asignada la versión 1 de "Curso"',
+      'organizations[0].workspaces[0].assignments[1]: el equipo "Equipo" ya tiene asignada la versión 1 de "Curso"',
+    );
+  });
+
+  it('permite el mismo curso en dos equipos de una persona, con una sola asignación en el primero', () => {
+    const addSecondTeam = (progress: Json[]) => (d: Json) => {
+      ws(d).teams.push({ name: 'Otro', members: ['juan@example.com'] });
+      ws(d).assignments.push({ course: 'Curso', team: 'Otro', progress });
+    };
+
+    expect(problemsOf(addSecondTeam([]))).toEqual([]);
+    expect(problemsOf(addSecondTeam([{ email: 'juan@example.com', status: 'pending' }]))).toEqual([
+      'organizations[0].workspaces[0].assignments[1]: juan@example.com ya recibió "Curso" por otro equipo; su progreso va en esa asignación',
+    ]);
+  });
+
+  it('un miembro reciente no puede estar también en members', () => {
+    expect(problemsOf((d) => (ws(d).teams[0].recentMembers = ['juan@example.com']))).toContain(
+      'organizations[0].workspaces[0].teams[0].recentMembers: juan@example.com ya está en members',
     );
   });
 
@@ -199,5 +219,38 @@ describe('parseSeedData', () => {
     ).toContain(
       'organizations[0].workspaces[0].assignments[0].progress[1]: ines@example.com no es miembro actual del equipo "Equipo"',
     );
+  });
+
+  describe('auditorías', () => {
+    const withAuditor = (d: Json) => {
+      d.users.push({ name: 'Olga', email: 'olga@example.com', rut: '18100023-6' });
+      ws(d).members.push({ email: 'olga@example.com', role: 'auditor' });
+    };
+    const path = 'organizations[0].workspaces[0].audits[0]';
+
+    it('acepta una auditoría de un curso asignado al equipo para un auditor activo', () => {
+      const data = validData();
+      withAuditor(data);
+      ws(data).audits = [{ auditor: 'olga@example.com', course: 'Curso', team: 'Equipo' }];
+
+      expect(parseSeedData(data).organizations[0].workspaces[0].audits).toEqual([
+        { auditor: 'olga@example.com', course: 'Curso', team: 'Equipo' },
+      ]);
+    });
+
+    it('el destinatario tiene que ser un auditor activo', () => {
+      expect(
+        problemsOf((d) => (ws(d).audits = [{ auditor: 'juan@example.com', course: 'Curso', team: 'Equipo' }])),
+      ).toEqual([`${path}.auditor: juan@example.com no es un auditor activo del workspace`]);
+    });
+
+    it('el curso tiene que estar asignado al equipo', () => {
+      expect(
+        problemsOf((d) => {
+          withAuditor(d);
+          ws(d).audits = [{ auditor: 'olga@example.com', course: 'Otro', team: 'Equipo' }];
+        }),
+      ).toEqual([`${path}: "Otro" no está asignado al equipo "Equipo"`]);
+    });
   });
 });

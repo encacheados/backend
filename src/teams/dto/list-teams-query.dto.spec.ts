@@ -28,6 +28,28 @@ describe('ListTeamsQueryDto', () => {
     expect(errors.map(({ property }) => property)).toEqual(['status']);
   });
 
+  it('no filtra por asignaciones si no viene en la query', () => {
+    const { dto } = validate({});
+
+    expect(dto.hasAssignments).toBeUndefined();
+  });
+
+  it.each([
+    ['true', true],
+    ['false', false],
+  ])('convierte hasAssignments "%s" a %s', (hasAssignments, expected) => {
+    const { dto, errors } = validate({ hasAssignments });
+
+    expect(errors).toHaveLength(0);
+    expect(dto.hasAssignments).toBe(expected);
+  });
+
+  it.each(['yes', '', 'TRUE', '1'])('rechaza hasAssignments "%s"', (hasAssignments) => {
+    const { errors } = validate({ hasAssignments });
+
+    expect(errors.map(({ property }) => property)).toEqual(['hasAssignments']);
+  });
+
   it('rechaza el filtro active, que no forma parte de la query', () => {
     const { errors } = validate({ active: 'true' });
 

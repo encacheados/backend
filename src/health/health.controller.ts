@@ -1,4 +1,5 @@
 import { Controller, Get, Logger, ServiceUnavailableException, UseGuards } from '@nestjs/common';
+import { ApiExcludeController } from '@nestjs/swagger';
 import { Public } from '../auth/public.decorator';
 import { PrismaService } from '../prisma/prisma.service';
 import { HealthTokenGuard } from './health-token.guard';
@@ -11,6 +12,7 @@ export interface HelloResponse {
 
 const DB_TIMEOUT_MS = 5000;
 
+@ApiExcludeController()
 @Public()
 @Controller()
 export class HealthController {

@@ -1,46 +1,24 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { EntityType, Prisma, UserRole, UserStatus } from '../generated/prisma/client';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { EntityType, Prisma, UserStatus } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { PrismaService } from '../prisma/prisma.service';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
-import { UserResponse, UsersService } from '../users/users.service';
+import { UserResponse } from '../users/user.response';
+import { UsersService } from '../users/users.service';
 import { AddMemberDto, InvitableRole } from './dto/add-member.dto';
 import { ListMembersQueryDto } from './dto/list-members-query.dto';
 import { AuthenticatedUser } from '../auth/authenticated-user';
-
-export interface UserWorkspaceSummary {
-  id: string;
-  name: string;
-  role: UserRole;
-  members: number;
-  companyName: string;
-  createdAt: string;
-}
-
-interface UserData {
-  id: string;
-  name: string;
-}
-
-interface WorkspaceData {
-  id: string;
-  name: string;
-}
-
-export interface WorkspaceContext {
-  user: UserData;
-  workspace: WorkspaceData;
-}
-
-export interface WorkspaceMember extends UserResponse {
-  role: UserRole;
-  status: UserStatus
-}
-
-export interface WorkspaceMemberList {
-  members: WorkspaceMember[];
-  total: number;
-}
+import {
+  UserWorkspaceSummary,
+  WorkspaceContext,
+  WorkspaceMemberList,
+} from './workspace.response';
+import { recordAudit, recordAudits } from '../common/audit-events/record-audit';
 
 const USER_WORKSPACE_LIST_SELECT = {
   role: true,
@@ -125,14 +103,12 @@ export class WorkspacesService {
           throw this.userNotFound();
         }
         await this.activateMembership(tx, user.id, workspaceId, role);
-        await tx.auditEvent.create({
-          data: {
-            workspaceId,
-            authorUserId: invitedById,
-            entityType: EntityType.user,
-            entityId: user.id,
-            description: `Usuario ${user.email} agregado como ${role}`,
-          },
+        await recordAudit(tx, {
+          workspaceId,
+          authorUserId: invitedById,
+          entityType: EntityType.user,
+          entityId: user.id,
+          description: `Usuario ${user.email} agregado como ${role}`,
         });
         return user;
       });
@@ -144,8 +120,14 @@ export class WorkspacesService {
     }
   }
 
-  async listMembers({ role, status, skip, take }: ListMembersQueryDto): Promise<WorkspaceMemberList> {
-    const where = { status, role };
+  async listMembers({
+    role,
+    status,
+    hasAssignments,
+    skip,
+    take,
+  }: ListMembersQueryDto): Promise<WorkspaceMemberList> {
+    const where = { status, role, ...(hasAssignments && { assignments: { some: {} } }) };
     const [memberships, total] = await this.tenantPrisma.$transaction([
       this.tenantPrisma.userWorkspace.findMany({
         where,
@@ -160,6 +142,64 @@ export class WorkspacesService {
       members: memberships.map(({ role, user, status }) => ({ ...user, role, status })),
       total,
     };
+  }
+
+  async deactivateMember(workspaceId: string, authorId: string, userId: string): Promise<void> {
+    if (userId === authorId) {
+      throw new BadRequestException('No puedes desactivar tu propia membresía');
+    }
+    await this.tenantPrisma.$transaction(async (tx) => {
+      const { count } = await tx.userWorkspace.updateMany({
+        where: { userId, status: UserStatus.active },
+        data: { status: UserStatus.inactive, deactivatedAt: new Date() },
+      });
+      if (count === 0) {
+        const membership = await tx.userWorkspace.findUnique({
+          where: { userId_workspaceId: { userId, workspaceId } },
+          select: { status: true },
+        });
+        if (!membership) {
+          throw new NotFoundException('El usuario no es miembro del workspace');
+        }
+        return;
+      }
+      await recordAudit(tx, {
+        workspaceId,
+        authorUserId: authorId,
+        entityType: EntityType.user,
+        entityId: userId,
+        description: `Usuario ${userId} desactivado del workspace`,
+      });
+      await this.unassignFromCourses(tx, workspaceId, authorId, userId);
+    });
+  }
+
+  private async unassignFromCourses(
+    tx: Prisma.TransactionClient,
+    workspaceId: string,
+    authorId: string,
+    userId: string,
+  ): Promise<void> {
+    const courses = await tx.course.findMany({
+      where: { instructorId: userId },
+      select: { id: true, title: true },
+    });
+    if (courses.length === 0) return;
+
+    await tx.course.updateMany({
+      where: { id: { in: courses.map(({ id }) => id) }, instructorId: userId },
+      data: { instructorId: null },
+    });
+    await recordAudits(
+      tx,
+      courses.map(({ id, title }) => ({
+        workspaceId,
+        authorUserId: authorId,
+        entityType: EntityType.course,
+        entityId: id,
+        description: `Usuario ${userId} quitado como instructor del curso "${title}" al desactivarlo del workspace`,
+      })),
+    );
   }
 
   async lookupUserByRut(rut: string): Promise<UserResponse> {

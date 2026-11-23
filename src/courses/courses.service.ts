@@ -7,7 +7,6 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import {
-  AssignmentStatus,
   EntityType,
   Prisma,
   ResourceStatus,
@@ -17,10 +16,24 @@ import {
 } from '../generated/prisma/client';
 import { PrismaErrorCode, isPrismaError } from '../prisma/prisma-errors';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
-import { CourseAccessService, NO_DRAFT_MESSAGE, ReadableCourse } from './course-access.service';
-import { recordAudit } from './course-content';
-import { Readiness, checkReadiness } from './course-readiness';
-import { effectiveStatus, effectiveStatusFilter } from './course-status';
+import { buildAuditEligibleTeamCourseWhere } from '../audits/audit-eligibility';
+import { NO_DRAFT_MESSAGE } from './access/course-api-errors';
+import { CourseAccessService } from './access/course-access.service';
+import { ReadableCourse } from './access/course-access.types';
+import {
+  CourseDetail,
+  CourseEvaluation,
+  CourseInstructorResponse,
+  CourseList,
+  CourseResponse,
+  MyCourseList,
+  PublishResponse,
+} from './course.response';
+import { recordAudit, recordAudits } from '../common/audit-events/record-audit';
+import { CollaboratorCourseGroups } from '../collaborator-courses/collaborator-course.response';
+import { CollaboratorCoursesService } from '../collaborator-courses/collaborator-courses.service';
+import { Readiness, checkReadiness } from './access/course-readiness';
+import { effectiveStatus, effectiveStatusFilter } from './access/course-status';
 import { CreateCourseDto } from './dto/create-course.dto';
 import { ListCoursesQueryDto } from './dto/list-courses-query.dto';
 import { UpdateCourseDto } from './dto/update-course.dto';
@@ -30,60 +43,6 @@ const COURSE_SELECT = {
   title: true,
   workspaceId: true,
 } satisfies Prisma.CourseSelect;
-
-export interface CourseResponse {
-  title: string,
-  id: string
-};
-
-export interface MyCourse {
-  id: string;
-  title: string;
-  status: VersionStatus;
-}
-
-export interface MyCourseList {
-  courses: MyCourse[];
-}
-
-export interface CourseInstructorResponse {
-  courseId: string;
-  instructor: { id: string; name: string };
-}
-
-export interface CourseSummary {
-  id: string;
-  title: string;
-  status: VersionStatus;
-  instructor: { id: string; name: string; status: UserStatus } | null;
-}
-
-export interface CourseList {
-  courses: CourseSummary[];
-  total: number;
-}
-
-export interface CourseDetail {
-  id: string;
-  name: string;
-  description: string | null;
-  updatedAt: Date;
-  status: VersionStatus;
-  instructor: { id: string; name: string } | null;
-  readiness?: Readiness | null;
-}
-
-export interface CourseEvaluation {
-  courseId: string;
-  maxAttempts: number | null;
-  passingScore: number;
-}
-
-export interface PublishResponse {
-  id: string;
-  status: VersionStatus;
-  publishedAt: Date;
-}
 
 const READINESS_SELECT = {
   modules: {
@@ -104,13 +63,23 @@ export class CoursesService {
   constructor(
     @InjectTenantPrisma() private readonly tenantPrisma: TenantPrismaClient,
     private readonly courseAccess: CourseAccessService,
+    private readonly collaboratorCourses: CollaboratorCoursesService,
   ) {}
 
-  async list({ status, hasInstructor, skip, take }: ListCoursesQueryDto): Promise<CourseList> {
+  async list({
+    status,
+    hasInstructor,
+    auditEligible,
+    skip,
+    take,
+  }: ListCoursesQueryDto): Promise<CourseList> {
     const where: Prisma.CourseWhereInput = {
       ...(status && effectiveStatusFilter(status)),
       ...(hasInstructor !== undefined && {
         instructorId: hasInstructor ? { not: null } : null,
+      }),
+      ...(auditEligible && {
+        AND: [{ versions: { some: { teamCourses: { some: buildAuditEligibleTeamCourseWhere() } } } }],
       }),
     };
     const [courses, total] = await this.tenantPrisma.$transaction([
@@ -179,15 +148,13 @@ export class CoursesService {
         throw new ConflictException('Ya hay un instructor en este curso');
       }
 
-      await tx.auditEvent.create({
-        data: {
-          workspaceId,
-          authorUserId: authorId,
-          entityType: EntityType.course,
-          entityId: course.id,
-          description: `Usuario ${instructor.email} asignado como instructor del curso "${course.title}"`,
-        },
-      });
+      await this.recordCourseEvent(
+        tx,
+        workspaceId,
+        authorId,
+        course.id,
+        `Usuario ${instructor.email} asignado como instructor del curso "${course.title}"`,
+      );
 
       return {
         courseId: course.id,
@@ -196,9 +163,58 @@ export class CoursesService {
     });
   }
 
-  async listForMember(userId: string, role: UserRole): Promise<MyCourseList> {
+  async removeInstructor(authorId: string, workspaceId: string, courseId: string): Promise<void> {
+    await this.tenantPrisma.$transaction(async (tx) => {
+      const course = await tx.course.findUnique({
+        where: { id: courseId },
+        select: {
+          title: true,
+          instructorId: true,
+          instructor: { select: { user: { select: { email: true } } } },
+        },
+      });
+      if (!course) {
+        throw new NotFoundException(`No existe un curso con id ${courseId} en este workspace`);
+      }
+      if (!course.instructorId || !course.instructor) {
+        throw this.noInstructor();
+      }
+
+      const { count } = await tx.course.updateMany({
+        where: { id: courseId, instructorId: course.instructorId },
+        data: { instructorId: null },
+      });
+      if (count === 0) {
+        throw this.noInstructor();
+      }
+
+      await this.recordCourseEvent(
+        tx,
+        workspaceId,
+        authorId,
+        courseId,
+        `Usuario ${course.instructor.user.email} quitado como instructor del curso "${course.title}"`,
+      );
+    });
+  }
+
+  async listForMember(
+    userId: string,
+    role: UserRole,
+  ): Promise<MyCourseList | CollaboratorCourseGroups> {
+    switch (role) {
+      case UserRole.instructor:
+        return this.listForInstructor(userId);
+      case UserRole.collaborator:
+        return this.collaboratorCourses.listGroupedByStatus(userId);
+      default:
+        throw new ForbiddenException('Solo colaboradores e instructores tienen cursos propios');
+    }
+  }
+
+  private async listForInstructor(userId: string): Promise<MyCourseList> {
     const courses = await this.tenantPrisma.course.findMany({
-      where: this.memberCoursesFilter(userId, role),
+      where: { instructorId: userId },
       select: { id: true, title: true, versions: { select: { status: true } } },
       orderBy: { title: 'asc' },
     });
@@ -211,21 +227,8 @@ export class CoursesService {
     };
   }
 
-  private memberCoursesFilter(userId: string, role: UserRole): Prisma.CourseWhereInput {
-    switch (role) {
-      case UserRole.instructor:
-        return { instructorId: userId };
-      case UserRole.collaborator:
-        return {
-          versions: {
-            some: {
-              assignments: { some: { userId, status: { not: AssignmentStatus.expired } } },
-            },
-          },
-        };
-      default:
-        throw new ForbiddenException('Solo colaboradores e instructores tienen cursos propios');
-    }
+  private noInstructor(): ConflictException {
+    return new ConflictException('El curso no tiene instructor');
   }
 
   async create(
@@ -254,15 +257,13 @@ export class CoursesService {
           entityType: EntityType.course,
           entityId: course.id,
         };
-        await tx.auditEvent.createMany({
-          data: [
-            { ...audit, description: `Curso "${course.title}" creado` },
-            {
-              ...audit,
-              description: `Versión ${version.versionNumber} del curso "${course.title}" creada en borrador`,
-            },
-          ],
-        });
+        await recordAudits(tx, [
+          { ...audit, description: `Curso "${course.title}" creado` },
+          {
+            ...audit,
+            description: `Versión ${version.versionNumber} del curso "${course.title}" creada en borrador`,
+          },
+        ]);
         return {title: course.title, id: course.id};
       });
     } catch (error) {
