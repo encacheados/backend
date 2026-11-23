@@ -269,10 +269,14 @@ describe('WorkspacesService', () => {
       },
     );
 
-    it('filtra a los miembros con al menos una asignación en la página y el total si hasAssignments es true', async () => {
+    it('filtra a los miembros que están hoy en un equipo con cursos asignados en la página y el total si hasAssignments es true', async () => {
       await service.listMembers({ ...query, hasAssignments: true });
 
-      const where = { status: undefined, role: undefined, assignments: { some: {} } };
+      const where = {
+        status: undefined,
+        role: undefined,
+        teamMemberships: { some: { leftAt: null, team: { courses: { some: {} } } } },
+      };
       expect(tenantPrisma.userWorkspace.findMany).toHaveBeenCalledWith(
         expect.objectContaining({ where }),
       );

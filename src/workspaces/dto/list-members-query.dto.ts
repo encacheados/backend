@@ -14,7 +14,7 @@ export class ListMembersQueryDto extends PaginationQueryDto {
   @IsEnum(UserStatus)
   status?: UserStatus;
 
-  @ApiPropertyOptional({ description: 'true: solo miembros con al menos una asignación de curso' })
+  @ApiPropertyOptional({ description: 'true: solo miembros que pertenecen hoy a algún equipo con al menos un curso asignado' })
   @IsOptional()
   @Transform(toBoolean)
   @IsBoolean()

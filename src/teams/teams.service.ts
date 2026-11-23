@@ -20,6 +20,7 @@ import {
   TeamWithDueCourses,
 } from './teams.types';
 import { recordAudit, recordAudits } from '../common/audit-events/record-audit';
+import { buildTeamWithAssignmentsWhere } from './team-members';
 
 @Injectable()
 export class TeamsService {
@@ -27,7 +28,7 @@ export class TeamsService {
 
   async listTeams({ status, hasAssignments }: ListTeamsQueryDto): Promise<TeamList> {
     const teams = await this.tenantPrisma.team.findMany({
-      where: hasAssignments ? { courses: { some: {} } } : undefined,
+      where: hasAssignments ? buildTeamWithAssignmentsWhere() : undefined,
       select: {
         id: true,
         name: true,
