@@ -13,7 +13,7 @@ describe('ProgressService', () => {
   const courseCompletion = { tryComplete: jest.fn() };
   const tenantPrisma = {
     courseAssignment: { findMany: jest.fn() },
-    module: { findFirst: jest.fn() },
+    module: { findFirst: jest.fn(), findMany: jest.fn() },
     $transaction: jest.fn(),
   };
 
@@ -25,16 +25,21 @@ describe('ProgressService', () => {
   const now = new Date('2026-10-25T12:00:00Z');
   const north = { id: 'team-north', name: 'Cuadrilla Norte' };
 
-  function assignment(id: number, courseVersionId: string, teamDueDates: (Date | null)[]) {
+  function assignment(
+    id: number,
+    courseVersionId: string,
+    teamDueDates: (Date | null)[],
+    attempts = { used: 0, max: null as number | null },
+  ) {
     return {
       id: BigInt(id),
       status: 'pending',
       startedAt: null,
       completedAt: null,
-      _count: { moduleProgress: 0, attempts: 0 },
+      _count: { moduleProgress: 0, attempts: attempts.used },
       courseVersion: {
         id: courseVersionId,
-        maxAttempts: null,
+        maxAttempts: attempts.max,
         course: { id: courseId, title: 'Protección de datos personales' },
         _count: { modules: 2 },
         teamCourses: teamDueDates.map((dueAt) => ({ dueAt, team: north })),
@@ -67,6 +72,107 @@ describe('ProgressService', () => {
       ],
     }).compile();
     service = moduleRef.get(ProgressService);
+  });
+
+  describe('findCourseState', () => {
+    const completed = { progress: [{ moduleId }] };
+    const pending = { progress: [] };
+
+    it('consulta los módulos de la versión asignada en orden con el progreso completado', async () => {
+      tenantPrisma.module.findMany.mockResolvedValue([]);
+
+      await service.findCourseState(userId, courseId);
+
+      expect(tenantPrisma.module.findMany).toHaveBeenCalledWith({
+        where: { courseVersionId: currentVersionId },
+        orderBy: { position: 'asc' },
+        select: {
+          progress: {
+            where: { assignmentId: BigInt(1), completedAt: { not: null } },
+            select: { moduleId: true },
+          },
+        },
+      });
+    });
+
+    it('responde el índice del primer módulo sin completar', async () => {
+      tenantPrisma.module.findMany.mockResolvedValue([completed, pending, completed]);
+
+      await expect(service.findCourseState(userId, courseId)).resolves.toEqual({
+        currentModuleIndex: 1,
+        attemptsLeft: null,
+      });
+    });
+
+    it('responde 0 si no hay módulos completados', async () => {
+      tenantPrisma.module.findMany.mockResolvedValue([pending, pending]);
+
+      await expect(service.findCourseState(userId, courseId)).resolves.toEqual({
+        currentModuleIndex: 0,
+        attemptsLeft: null,
+      });
+    });
+
+    it('responde el total de módulos si están todos completados', async () => {
+      tenantPrisma.module.findMany.mockResolvedValue([completed, completed]);
+
+      await expect(service.findCourseState(userId, courseId)).resolves.toEqual({
+        currentModuleIndex: 2,
+        attemptsLeft: null,
+      });
+    });
+
+    it('responde los intentos que quedan según el máximo de la versión', async () => {
+      tenantPrisma.courseAssignment.findMany.mockResolvedValue([
+        assignment(1, currentVersionId, [null], { used: 1, max: 3 }),
+      ]);
+      tenantPrisma.module.findMany.mockResolvedValue([pending]);
+
+      await expect(service.findCourseState(userId, courseId)).resolves.toEqual({
+        currentModuleIndex: 0,
+        attemptsLeft: 2,
+      });
+    });
+
+    it('responde 0 intentos si ya usó todos', async () => {
+      tenantPrisma.courseAssignment.findMany.mockResolvedValue([
+        assignment(1, currentVersionId, [null], { used: 3, max: 3 }),
+      ]);
+      tenantPrisma.module.findMany.mockResolvedValue([pending]);
+
+      await expect(service.findCourseState(userId, courseId)).resolves.toEqual({
+        currentModuleIndex: 0,
+        attemptsLeft: 0,
+      });
+    });
+
+    it('permite consultar un curso vencido sin completar', async () => {
+      tenantPrisma.courseAssignment.findMany.mockResolvedValue([overdue]);
+      tenantPrisma.module.findMany.mockResolvedValue([completed, pending]);
+
+      await expect(service.findCourseState(userId, courseId)).resolves.toEqual({
+        currentModuleIndex: 1,
+        attemptsLeft: null,
+      });
+    });
+
+    it('responde 403 si el usuario no tiene el curso asignado', async () => {
+      tenantPrisma.courseAssignment.findMany.mockResolvedValue([]);
+
+      await expect(service.findCourseState(userId, courseId)).rejects.toThrow(
+        new ForbiddenException('No tienes acceso a este curso'),
+      );
+      expect(tenantPrisma.module.findMany).not.toHaveBeenCalled();
+    });
+
+    it('responde 403 si la asignación está revocada', async () => {
+      tenantPrisma.courseAssignment.findMany.mockResolvedValue([revoked]);
+
+      await expect(service.findCourseState(userId, courseId)).rejects.toThrow(
+        new ForbiddenException('Ya no tienes acceso a este curso'),
+      );
+      expect(tenantPrisma.module.findMany).not.toHaveBeenCalled();
+    });
   });
 
   describe('openModule', () => {

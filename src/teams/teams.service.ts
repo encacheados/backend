@@ -19,13 +19,15 @@ import {
   TeamRef,
   TeamWithDueCourses,
 } from './teams.types';
+import { recordAudit, recordAudits } from '../common/audit-events/record-audit';
 
 @Injectable()
 export class TeamsService {
   constructor(@InjectTenantPrisma() private readonly tenantPrisma: TenantPrismaClient) {}
 
-  async listTeams({ status }: ListTeamsQueryDto): Promise<TeamList> {
+  async listTeams({ status, hasAssignments }: ListTeamsQueryDto): Promise<TeamList> {
     const teams = await this.tenantPrisma.team.findMany({
+      where: hasAssignments ? { courses: { some: {} } } : undefined,
       select: {
         id: true,
         name: true,
@@ -138,14 +140,12 @@ export class TeamsService {
         await tx.teamUser.createMany({
           data: userIds.map((userId) => ({ teamId: team.id, userId, workspaceId })),
         });
-        await tx.auditEvent.create({
-          data: {
-            workspaceId,
-            authorUserId: authorId,
-            entityType: EntityType.team,
-            entityId: team.id,
-            description: `Equipo "${team.name}" creado con ${userIds.length} miembros`,
-          },
+        await recordAudit(tx, {
+          workspaceId,
+          authorUserId: authorId,
+          entityType: EntityType.team,
+          entityId: team.id,
+          description: `Equipo "${team.name}" creado con ${userIds.length} miembros`,
         });
         await this.auditJoins(tx, workspaceId, authorId, team, collaborators, new Set());
         return { ...team, members: userIds };
@@ -262,15 +262,16 @@ export class TeamsService {
     tx: Prisma.TransactionClient,
     { removal, team, members }: TeamDeparture,
   ): Promise<void> {
-    await tx.auditEvent.createMany({
-      data: members.map(({ userId, email }) => ({
+    await recordAudits(
+      tx,
+      members.map(({ userId, email }) => ({
         workspaceId: removal.workspaceId,
         authorUserId: removal.authorId,
         entityType: EntityType.user,
         entityId: userId,
         description: `Usuario ${email} retirado del equipo "${team.name}"`,
       })),
-    });
+    );
   }
 
   private async findCollaborators(
@@ -299,15 +300,16 @@ export class TeamsService {
     members: Collaborator[],
     formerIds: Set<string>,
   ): Promise<void> {
-    await tx.auditEvent.createMany({
-      data: members.map(({ userId, email }) => ({
+    await recordAudits(
+      tx,
+      members.map(({ userId, email }) => ({
         workspaceId,
         authorUserId: authorId,
         entityType: EntityType.user,
         entityId: userId,
         description: `Usuario ${email} ${formerIds.has(userId) ? 'reincorporado' : 'agregado'} al equipo "${team.name}"`,
       })),
-    });
+    );
   }
 
   private invalidMembers(): BadRequestException {

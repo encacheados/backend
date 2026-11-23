@@ -10,6 +10,7 @@ import { NO_COURSE_ACCESS, REVOKED_COURSE_ACCESS } from '../courses/access/cours
 import { AssignmentStatus, Prisma } from '../generated/prisma/client';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
 import { CourseCompletionService } from './course-completion.service';
+import { CourseStateResponse } from './course-state.response';
 import { ModuleCompletionResponse } from './module-completion.response';
 import { MODULE_NOT_IN_COURSE, OVERDUE_READ_ONLY } from './progress-api-errors';
 import { CompletionResult, LearnerAssignment } from './progress.types';
@@ -20,6 +21,27 @@ export class ProgressService {
     @InjectTenantPrisma() private readonly tenantPrisma: TenantPrismaClient,
     private readonly courseCompletion: CourseCompletionService,
   ) {}
+
+  async findCourseState(userId: string, courseId: string): Promise<CourseStateResponse> {
+    const assignment = await this.findLearnerAssignment(userId, courseId);
+    this.ensureCanViewMaterials(assignment);
+
+    const modules = await this.tenantPrisma.module.findMany({
+      where: { courseVersionId: assignment.courseVersionId },
+      orderBy: { position: 'asc' },
+      select: {
+        progress: {
+          where: { assignmentId: assignment.id, completedAt: { not: null } },
+          select: { moduleId: true },
+        },
+      },
+    });
+    const pendingIndex = modules.findIndex(({ progress }) => progress.length === 0);
+    return {
+      currentModuleIndex: pendingIndex === -1 ? modules.length : pendingIndex,
+      attemptsLeft: assignment.attemptsLeft,
+    };
+  }
 
   async openModule(userId: string, courseId: string, moduleId: string): Promise<void> {
     const assignment = await this.findLearnerAssignment(userId, courseId);
@@ -74,8 +96,14 @@ export class ProgressService {
     return {
       id: row.id,
       courseVersionId: row.courseVersion.id,
+      attemptsLeft: this.countAttemptsLeft(row),
       state: resolveAssignmentState(toAssignmentFacts(row)),
     };
+  }
+
+  private countAttemptsLeft({ _count, courseVersion }: AssignmentFactsRow): number | null {
+    const { maxAttempts } = courseVersion;
+    return maxAttempts === null ? null : Math.max(maxAttempts - _count.attempts, 0);
   }
 
   private pickCurrentAssignment(assignments: LearnerAssignment[]): LearnerAssignment {

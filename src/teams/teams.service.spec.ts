@@ -101,6 +101,24 @@ describe('TeamsService', () => {
       expect(select.members.where).toEqual({ leftAt: null, membership: { status } });
     });
 
+    it('filtra los equipos con al menos un curso asignado si hasAssignments es true', async () => {
+      tenantPrisma.team.findMany.mockResolvedValue([]);
+
+      await service.listTeams({ hasAssignments: true });
+
+      const { where } = tenantPrisma.team.findMany.mock.calls[0][0];
+      expect(where).toEqual({ courses: { some: {} } });
+    });
+
+    it.each([undefined, false])('no filtra los equipos si hasAssignments es %s', async (hasAssignments) => {
+      tenantPrisma.team.findMany.mockResolvedValue([]);
+
+      await service.listTeams({ hasAssignments });
+
+      const { where } = tenantPrisma.team.findMany.mock.calls[0][0];
+      expect(where).toBeUndefined();
+    });
+
     it('excluye siempre a quienes ya salieron del equipo', async () => {
       tenantPrisma.team.findMany.mockResolvedValue([]);
 
