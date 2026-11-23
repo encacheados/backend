@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
 import { UserResponse } from '../users/user.response';
 import { UsersService } from '../users/users.service';
+import { buildTeamWithAssignmentsWhere } from '../teams/team-members';
 import { AddMemberDto, InvitableRole } from './dto/add-member.dto';
 import { ListMembersQueryDto } from './dto/list-members-query.dto';
 import { AuthenticatedUser } from '../auth/authenticated-user';
@@ -127,7 +128,13 @@ export class WorkspacesService {
     skip,
     take,
   }: ListMembersQueryDto): Promise<WorkspaceMemberList> {
-    const where = { status, role, ...(hasAssignments && { assignments: { some: {} } }) };
+    const where = {
+      status,
+      role,
+      ...(hasAssignments && {
+        teamMemberships: { some: { leftAt: null, team: buildTeamWithAssignmentsWhere() } },
+      }),
+    };
     const [memberships, total] = await this.tenantPrisma.$transaction([
       this.tenantPrisma.userWorkspace.findMany({
         where,
