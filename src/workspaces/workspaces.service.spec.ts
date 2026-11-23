@@ -269,6 +269,26 @@ describe('WorkspacesService', () => {
       },
     );
 
+    it('filtra a los miembros con al menos una asignación en la página y el total si hasAssignments es true', async () => {
+      await service.listMembers({ ...query, hasAssignments: true });
+
+      const where = { status: undefined, role: undefined, assignments: { some: {} } };
+      expect(tenantPrisma.userWorkspace.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where }),
+      );
+      expect(tenantPrisma.userWorkspace.count).toHaveBeenCalledWith({ where });
+    });
+
+    it('no filtra por asignaciones si hasAssignments es false', async () => {
+      await service.listMembers({ ...query, hasAssignments: false });
+
+      const where = { status: undefined, role: undefined };
+      expect(tenantPrisma.userWorkspace.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where }),
+      );
+      expect(tenantPrisma.userWorkspace.count).toHaveBeenCalledWith({ where });
+    });
+
     it('combina los filtros de estado y rol', async () => {
       await service.listMembers({ ...query, status: 'inactive', role: 'instructor' });
 

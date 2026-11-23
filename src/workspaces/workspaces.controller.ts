@@ -48,7 +48,7 @@ export class WorkspacesController {
   }
 
   @ApiWorkspaceErrors({
-    400: ['role, status, skip o take no son válidos'],
+    400: ['role, status, hasAssignments, skip o take no son válidos'],
     403: [ADMIN_REQUIRED],
   })
   @Get('members')

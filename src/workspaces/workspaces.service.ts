@@ -120,8 +120,14 @@ export class WorkspacesService {
     }
   }
 
-  async listMembers({ role, status, skip, take }: ListMembersQueryDto): Promise<WorkspaceMemberList> {
-    const where = { status, role };
+  async listMembers({
+    role,
+    status,
+    hasAssignments,
+    skip,
+    take,
+  }: ListMembersQueryDto): Promise<WorkspaceMemberList> {
+    const where = { status, role, ...(hasAssignments && { assignments: { some: {} } }) };
     const [memberships, total] = await this.tenantPrisma.$transaction([
       this.tenantPrisma.userWorkspace.findMany({
         where,
