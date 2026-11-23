@@ -25,8 +25,9 @@ import { recordAudit, recordAudits } from '../common/audit-events/record-audit';
 export class TeamsService {
   constructor(@InjectTenantPrisma() private readonly tenantPrisma: TenantPrismaClient) {}
 
-  async listTeams({ status }: ListTeamsQueryDto): Promise<TeamList> {
+  async listTeams({ status, hasAssignments }: ListTeamsQueryDto): Promise<TeamList> {
     const teams = await this.tenantPrisma.team.findMany({
+      where: hasAssignments ? { courses: { some: {} } } : undefined,
       select: {
         id: true,
         name: true,

@@ -24,7 +24,7 @@ export class TeamsController {
   constructor(private readonly teamsService: TeamsService) {}
 
   @ApiWorkspaceErrors({
-    400: ['status no es un estado válido'],
+    400: ['status o hasAssignments no son válidos'],
     403: [ADMIN_REQUIRED],
   })
   @Get()
