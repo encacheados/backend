@@ -6,7 +6,7 @@ import { ProgressService } from './progress.service';
 
 describe('ProgressController', () => {
   let controller: ProgressController;
-  const service = { openModule: jest.fn(), completeModule: jest.fn() };
+  const service = { findCurrentModule: jest.fn(), openModule: jest.fn(), completeModule: jest.fn() };
 
   const courseId = '5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b';
   const moduleId = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
@@ -19,6 +19,14 @@ describe('ProgressController', () => {
       providers: [{ provide: ProgressService, useValue: service }],
     }).compile();
     controller = moduleRef.get(ProgressController);
+  });
+
+  it('currentModule delega con el usuario y el curso', async () => {
+    const result = { currentModuleIndex: 1 };
+    service.findCurrentModule.mockResolvedValue(result);
+
+    await expect(controller.currentModule(user, courseId)).resolves.toBe(result);
+    expect(service.findCurrentModule).toHaveBeenCalledWith(user.id, courseId);
   });
 
   it('open delega con el usuario, el curso y el módulo', async () => {

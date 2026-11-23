@@ -10,6 +10,7 @@ import { NO_COURSE_ACCESS, REVOKED_COURSE_ACCESS } from '../courses/access/cours
 import { AssignmentStatus, Prisma } from '../generated/prisma/client';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
 import { CourseCompletionService } from './course-completion.service';
+import { CurrentModuleResponse } from './current-module.response';
 import { ModuleCompletionResponse } from './module-completion.response';
 import { MODULE_NOT_IN_COURSE, OVERDUE_READ_ONLY } from './progress-api-errors';
 import { CompletionResult, LearnerAssignment } from './progress.types';
@@ -20,6 +21,24 @@ export class ProgressService {
     @InjectTenantPrisma() private readonly tenantPrisma: TenantPrismaClient,
     private readonly courseCompletion: CourseCompletionService,
   ) {}
+
+  async findCurrentModule(userId: string, courseId: string): Promise<CurrentModuleResponse> {
+    const assignment = await this.findLearnerAssignment(userId, courseId);
+    this.ensureCanViewMaterials(assignment);
+
+    const modules = await this.tenantPrisma.module.findMany({
+      where: { courseVersionId: assignment.courseVersionId },
+      orderBy: { position: 'asc' },
+      select: {
+        progress: {
+          where: { assignmentId: assignment.id, completedAt: { not: null } },
+          select: { moduleId: true },
+        },
+      },
+    });
+    const pendingIndex = modules.findIndex(({ progress }) => progress.length === 0);
+    return { currentModuleIndex: pendingIndex === -1 ? modules.length : pendingIndex };
+  }
 
   async openModule(userId: string, courseId: string, moduleId: string): Promise<void> {
     const assignment = await this.findLearnerAssignment(userId, courseId);

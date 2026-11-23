@@ -20,6 +20,11 @@ export const OPEN_MODULE_ERRORS: ErrorCauses = {
   404: [MODULE_NOT_IN_COURSE],
 };
 
+export const CURRENT_MODULE_ERRORS: ErrorCauses = {
+  400: [INVALID_ROUTE_ID],
+  403: ACCESS_ERRORS,
+};
+
 export const COMPLETE_MODULE_ERRORS: ErrorCauses = {
   400: [INVALID_ROUTE_ID],
   403: [...ACCESS_ERRORS, `${OVERDUE_READ_ONLY}: el curso venció sin completarse`],
