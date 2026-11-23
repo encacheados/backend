@@ -4,6 +4,7 @@ import { AssignmentState, TrackingState } from '../assignments/assignment.types'
 export interface LearnerAssignment {
   id: bigint;
   courseVersionId: string;
+  attemptsLeft: number | null;
   state: AssignmentState;
 }
 

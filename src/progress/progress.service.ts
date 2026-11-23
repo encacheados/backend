@@ -10,7 +10,7 @@ import { NO_COURSE_ACCESS, REVOKED_COURSE_ACCESS } from '../courses/access/cours
 import { AssignmentStatus, Prisma } from '../generated/prisma/client';
 import { InjectTenantPrisma, TenantPrismaClient } from '../prisma/tenant-prisma';
 import { CourseCompletionService } from './course-completion.service';
-import { CurrentModuleResponse } from './current-module.response';
+import { CourseStateResponse } from './course-state.response';
 import { ModuleCompletionResponse } from './module-completion.response';
 import { MODULE_NOT_IN_COURSE, OVERDUE_READ_ONLY } from './progress-api-errors';
 import { CompletionResult, LearnerAssignment } from './progress.types';
@@ -22,7 +22,7 @@ export class ProgressService {
     private readonly courseCompletion: CourseCompletionService,
   ) {}
 
-  async findCurrentModule(userId: string, courseId: string): Promise<CurrentModuleResponse> {
+  async findCourseState(userId: string, courseId: string): Promise<CourseStateResponse> {
     const assignment = await this.findLearnerAssignment(userId, courseId);
     this.ensureCanViewMaterials(assignment);
 
@@ -37,7 +37,10 @@ export class ProgressService {
       },
     });
     const pendingIndex = modules.findIndex(({ progress }) => progress.length === 0);
-    return { currentModuleIndex: pendingIndex === -1 ? modules.length : pendingIndex };
+    return {
+      currentModuleIndex: pendingIndex === -1 ? modules.length : pendingIndex,
+      attemptsLeft: assignment.attemptsLeft,
+    };
   }
 
   async openModule(userId: string, courseId: string, moduleId: string): Promise<void> {
@@ -93,8 +96,14 @@ export class ProgressService {
     return {
       id: row.id,
       courseVersionId: row.courseVersion.id,
+      attemptsLeft: this.countAttemptsLeft(row),
       state: resolveAssignmentState(toAssignmentFacts(row)),
     };
+  }
+
+  private countAttemptsLeft({ _count, courseVersion }: AssignmentFactsRow): number | null {
+    const { maxAttempts } = courseVersion;
+    return maxAttempts === null ? null : Math.max(maxAttempts - _count.attempts, 0);
   }
 
   private pickCurrentAssignment(assignments: LearnerAssignment[]): LearnerAssignment {

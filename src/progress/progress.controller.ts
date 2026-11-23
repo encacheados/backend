@@ -3,9 +3,9 @@ import { ApiTags } from '@nestjs/swagger';
 import { AuthenticatedUser } from '../auth/authenticated-user';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { ApiWorkspace, ApiWorkspaceErrors } from '../common/swagger/api-workspace.decorator';
-import { CurrentModuleResponse } from './current-module.response';
+import { CourseStateResponse } from './course-state.response';
 import { ModuleCompletionResponse } from './module-completion.response';
-import { COMPLETE_MODULE_ERRORS, CURRENT_MODULE_ERRORS, OPEN_MODULE_ERRORS } from './progress-api-errors';
+import { COMPLETE_MODULE_ERRORS, COURSE_STATE_ERRORS, OPEN_MODULE_ERRORS } from './progress-api-errors';
 import { ProgressService } from './progress.service';
 
 @ApiTags('progress')
@@ -14,13 +14,13 @@ import { ProgressService } from './progress.service';
 export class ProgressController {
   constructor(private readonly progressService: ProgressService) {}
 
-  @ApiWorkspaceErrors(CURRENT_MODULE_ERRORS)
-  @Get('current-module')
-  currentModule(
+  @ApiWorkspaceErrors(COURSE_STATE_ERRORS)
+  @Get('state')
+  state(
     @CurrentUser() user: AuthenticatedUser,
     @Param('courseId', ParseUUIDPipe) courseId: string,
-  ): Promise<CurrentModuleResponse> {
-    return this.progressService.findCurrentModule(user.id, courseId);
+  ): Promise<CourseStateResponse> {
+    return this.progressService.findCourseState(user.id, courseId);
   }
 
   @ApiWorkspaceErrors(OPEN_MODULE_ERRORS)

@@ -20,7 +20,7 @@ export const OPEN_MODULE_ERRORS: ErrorCauses = {
   404: [MODULE_NOT_IN_COURSE],
 };
 
-export const CURRENT_MODULE_ERRORS: ErrorCauses = {
+export const COURSE_STATE_ERRORS: ErrorCauses = {
   400: [INVALID_ROUTE_ID],
   403: ACCESS_ERRORS,
 };
