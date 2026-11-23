@@ -21,7 +21,10 @@ export function resolveAssignmentState(facts: AssignmentFacts, now: Date = new D
   };
 }
 
-export function resolveTrackingState(facts: AssignmentFacts, now: Date = new Date()): TrackingState {
+export function resolveTrackingState(
+  facts: Pick<AssignmentFacts, 'status' | 'dueAt' | 'hasEnablingTeam'>,
+  now: Date = new Date(),
+): TrackingState {
   const isRevoked = !facts.hasEnablingTeam;
   if (isRevoked) return 'revoked';
   if (isCompleted(facts)) return 'completed';

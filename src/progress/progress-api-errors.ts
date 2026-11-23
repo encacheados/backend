@@ -1,4 +1,4 @@
-import { ErrorCauses } from '../common/swagger/api-errors.decorator';
+import { ADMIN_REQUIRED, ErrorCauses } from '../common/swagger/api-errors.decorator';
 import {
   INVALID_ROUTE_ID,
   NO_COURSE_ACCESS,
@@ -24,4 +24,16 @@ export const COMPLETE_MODULE_ERRORS: ErrorCauses = {
   400: [INVALID_ROUTE_ID],
   403: [...ACCESS_ERRORS, `${OVERDUE_READ_ONLY}: el curso venció sin completarse`],
   404: [MODULE_NOT_IN_COURSE],
+};
+
+export const COLLABORATOR_METRICS_ERRORS: ErrorCauses = {
+  400: ['userId no es un UUID'],
+  403: [ADMIN_REQUIRED],
+  404: ['No existe un colaborador con ese id en este workspace'],
+};
+
+export const TEAM_METRICS_ERRORS: ErrorCauses = {
+  400: ['teamId no es un UUID'],
+  403: [ADMIN_REQUIRED],
+  404: ['No existe un equipo con ese id en este workspace'],
 };

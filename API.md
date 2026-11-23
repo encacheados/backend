@@ -203,6 +203,8 @@ El backend publica el contrato en formato OpenAPI y una página de Swagger UI pa
 | `GET` | [`/api/dashboard/summary`](#get-apidashboardsummary) | Token + workspace + admin |
 | `GET` | [`/api/dashboard/team-compliance`](#get-apidashboardteam-compliance) | Token + workspace + admin |
 | `GET` | [`/api/dashboard/deadlines`](#get-apidashboarddeadlines) | Token + workspace + admin |
+| `GET` | [`/api/metrics/collaborators/{userId}`](#get-apimetricscollaboratorsuserid) | Token + workspace + admin |
+| `GET` | [`/api/metrics/teams/{teamId}`](#get-apimetricsteamsteamid) | Token + workspace + admin |
 
 ---
 
@@ -2234,5 +2236,108 @@ GET /api/dashboard/deadlines?from=2026-11-01T03:00:00.000Z&to=2026-12-01T03:00:0
 | `400` | `["from must be a valid ISO 8601 date string", ...]` | `from` falta o no es una fecha ISO 8601 válida. Con `to` el mensaje es equivalente. |
 | `400` | `["from debe indicar su zona horaria"]` | `from` no termina en `Z` ni en un offset. Con `to` el mensaje es equivalente. |
 | `400` | `from debe ser anterior a to` | `from` es igual o posterior a `to`. |
+
+También aplican los errores indicados al inicio de esta sección.
+
+### `GET /api/metrics/collaborators/{userId}`
+
+Las métricas de un colaborador, para mostrarle al admin el mismo dashboard que ve la persona en [`GET /api/me/metrics`](#get-apimemetrics). El admin no necesita entrar a la ruta personal.
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "member": {
+    "id": "3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70",
+    "name": "Ana Rojas",
+    "status": "active",
+    "teams": [{ "id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "name": "Cuadrilla Norte" }]
+  },
+  "summary": { "assigned": 3, "completed": 1, "overdueIncomplete": 1, "active": 1 },
+  "courses": [
+    {
+      "courseId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+      "courseVersionId": "8a7b6c5d-4e3f-4a2b-9c1d-0e9f8a7b6c5d",
+      "assignmentId": "1",
+      "title": "Protección de datos personales",
+      "state": "overdue_incomplete",
+      "completedModules": 1,
+      "totalModules": 2,
+      "progressPercentage": 50,
+      "dueAt": "2026-10-31T02:59:00.000Z"
+    }
+  ]
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `member.id` | string (UUID) | Id de la persona. |
+| `member.name` | string | Nombre. |
+| `member.status` | string | `active` o `inactive`. Un colaborador desactivado también se puede consultar. |
+| `member.teams` | array | Equipos a los que pertenece hoy (`id`, `name`), ordenados por nombre. |
+| `summary`, `courses` | | Idénticos a [`GET /api/me/metrics`](#get-apimemetrics), con el plazo efectivo de la persona. |
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Validation failed (uuid is expected)` | `userId` no es un UUID. |
+| `404` | `No existe un colaborador con id {userId} en este workspace` | La persona no es miembro del workspace o no tiene rol `collaborator`. |
+
+También aplican los errores indicados al inicio de esta sección.
+
+### `GET /api/metrics/teams/{teamId}`
+
+Las métricas de un equipo: el resumen, el avance por curso y el resumen de cada integrante.
+
+**Respuesta `200 OK`**
+
+```json
+{
+  "team": { "id": "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "name": "Cuadrilla Norte" },
+  "summary": { "assigned": 12, "completed": 6, "overdueIncomplete": 2, "active": 4 },
+  "courses": [
+    {
+      "courseId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b",
+      "title": "Seguridad en obra",
+      "completedModules": 8,
+      "totalModules": 10,
+      "assigned": 2,
+      "completed": 1,
+      "overdueIncomplete": 0,
+      "active": 1
+    }
+  ],
+  "members": [
+    {
+      "id": "3f1c2a4e-8b7d-4c6e-9a1f-2b3c4d5e6f70",
+      "name": "Ana Rojas",
+      "status": "active",
+      "summary": { "assigned": 5, "completed": 2, "overdueIncomplete": 1, "active": 2 }
+    }
+  ]
+}
+```
+
+| Campo | Tipo | Descripción |
+|---|---|---|
+| `team` | object | `id` y `name` del equipo. |
+| `summary` | object | Los [contadores](#modelos-compartidos) de todas las asignaciones del equipo. |
+| `courses[]` | array | Un elemento por curso del equipo, ordenados por título, con sus contadores. |
+| `courses[].completedModules` | number | Suma de los módulos completados por los integrantes. |
+| `courses[].totalModules` | number | Suma de los módulos de cada asignación. Con 2 integrantes y 5 módulos, es `10`. |
+| `members[]` | array | Colaboradores activos del equipo, ordenados por nombre, con sus contadores en `summary`. Quien no tiene asignaciones aparece con `0`. |
+
+- **Quién cuenta:** solo los colaboradores activos que pertenecen hoy al equipo. Quien salió del equipo o fue desactivado del workspace no aparece ni cuenta en las cifras.
+- **Qué asignaciones cuentan:** la de cada integrante para cada curso del equipo, sea cual sea la versión. Un integrante que no tiene asignación para un curso no cuenta en ese curso.
+- **Plazo:** se usa el **plazo del equipo**, igual que en [la regla de cumplimiento](#regla-de-cumplimiento). Por eso una persona puede estar `overdueIncomplete` en un equipo y `active` en otro, o en su [`/api/me/metrics`](#get-apimemetrics).
+
+**Errores**
+
+| Código | `message` | Cuándo |
+|---|---|---|
+| `400` | `Validation failed (uuid is expected)` | `teamId` no es un UUID. |
+| `404` | `No existe un equipo con id {teamId} en este workspace` | El equipo no existe o es de otro workspace. |
 
 También aplican los errores indicados al inicio de esta sección.

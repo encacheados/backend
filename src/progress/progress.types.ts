@@ -1,5 +1,5 @@
-import { AssignmentStatus } from '../generated/prisma/client';
-import { AssignmentState } from '../assignments/assignment.types';
+import { AssignmentStatus, UserStatus } from '../generated/prisma/client';
+import { AssignmentState, TrackingState } from '../assignments/assignment.types';
 
 export interface LearnerAssignment {
   id: bigint;
@@ -17,6 +17,25 @@ export interface CompletionProgress {
 
 export interface CompletionResult {
   completed: boolean;
+  completedModules: number;
+  totalModules: number;
+}
+
+export interface TeamMetricsMember {
+  id: string;
+  name: string;
+  status: UserStatus;
+}
+
+export interface TeamMetricsCourse {
+  courseId: string;
+  title: string;
+}
+
+export interface TeamAssignmentRecord {
+  userId: string;
+  courseId: string;
+  state: TrackingState;
   completedModules: number;
   totalModules: number;
 }
