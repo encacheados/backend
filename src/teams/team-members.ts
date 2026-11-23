@@ -6,3 +6,7 @@ export function buildActiveCollaboratorWhere(): Prisma.TeamUserWhereInput {
     membership: { status: UserStatus.active, role: UserRole.collaborator },
   };
 }
+
+export function buildTeamWithAssignmentsWhere(): Prisma.TeamWhereInput {
+  return { courses: { some: {} } };
+}
