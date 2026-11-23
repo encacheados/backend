@@ -18,6 +18,7 @@ import {
   WorkspaceContext,
   WorkspaceMemberList,
 } from './workspace.response';
+import { recordAudit, recordAudits } from '../common/audit-events/record-audit';
 
 const USER_WORKSPACE_LIST_SELECT = {
   role: true,
@@ -102,14 +103,12 @@ export class WorkspacesService {
           throw this.userNotFound();
         }
         await this.activateMembership(tx, user.id, workspaceId, role);
-        await tx.auditEvent.create({
-          data: {
-            workspaceId,
-            authorUserId: invitedById,
-            entityType: EntityType.user,
-            entityId: user.id,
-            description: `Usuario ${user.email} agregado como ${role}`,
-          },
+        await recordAudit(tx, {
+          workspaceId,
+          authorUserId: invitedById,
+          entityType: EntityType.user,
+          entityId: user.id,
+          description: `Usuario ${user.email} agregado como ${role}`,
         });
         return user;
       });
@@ -158,14 +157,12 @@ export class WorkspacesService {
         }
         return;
       }
-      await tx.auditEvent.create({
-        data: {
-          workspaceId,
-          authorUserId: authorId,
-          entityType: EntityType.user,
-          entityId: userId,
-          description: `Usuario ${userId} desactivado del workspace`,
-        },
+      await recordAudit(tx, {
+        workspaceId,
+        authorUserId: authorId,
+        entityType: EntityType.user,
+        entityId: userId,
+        description: `Usuario ${userId} desactivado del workspace`,
       });
       await this.unassignFromCourses(tx, workspaceId, authorId, userId);
     });
@@ -187,15 +184,16 @@ export class WorkspacesService {
       where: { id: { in: courses.map(({ id }) => id) }, instructorId: userId },
       data: { instructorId: null },
     });
-    await tx.auditEvent.createMany({
-      data: courses.map(({ id, title }) => ({
+    await recordAudits(
+      tx,
+      courses.map(({ id, title }) => ({
         workspaceId,
         authorUserId: authorId,
         entityType: EntityType.course,
         entityId: id,
         description: `Usuario ${userId} quitado como instructor del curso "${title}" al desactivarlo del workspace`,
       })),
-    });
+    );
   }
 
   async lookupUserByRut(rut: string): Promise<UserResponse> {

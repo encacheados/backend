@@ -29,7 +29,7 @@ import {
   MyCourseList,
   PublishResponse,
 } from './course.response';
-import { recordAudit } from '../common/audit-events/record-audit';
+import { recordAudit, recordAudits } from '../common/audit-events/record-audit';
 import { CollaboratorCourseGroups } from '../collaborator-courses/collaborator-course.response';
 import { CollaboratorCoursesService } from '../collaborator-courses/collaborator-courses.service';
 import { Readiness, checkReadiness } from './access/course-readiness';
@@ -148,15 +148,13 @@ export class CoursesService {
         throw new ConflictException('Ya hay un instructor en este curso');
       }
 
-      await tx.auditEvent.create({
-        data: {
-          workspaceId,
-          authorUserId: authorId,
-          entityType: EntityType.course,
-          entityId: course.id,
-          description: `Usuario ${instructor.email} asignado como instructor del curso "${course.title}"`,
-        },
-      });
+      await this.recordCourseEvent(
+        tx,
+        workspaceId,
+        authorId,
+        course.id,
+        `Usuario ${instructor.email} asignado como instructor del curso "${course.title}"`,
+      );
 
       return {
         courseId: course.id,
@@ -190,15 +188,13 @@ export class CoursesService {
         throw this.noInstructor();
       }
 
-      await tx.auditEvent.create({
-        data: {
-          workspaceId,
-          authorUserId: authorId,
-          entityType: EntityType.course,
-          entityId: courseId,
-          description: `Usuario ${course.instructor.user.email} quitado como instructor del curso "${course.title}"`,
-        },
-      });
+      await this.recordCourseEvent(
+        tx,
+        workspaceId,
+        authorId,
+        courseId,
+        `Usuario ${course.instructor.user.email} quitado como instructor del curso "${course.title}"`,
+      );
     });
   }
 
@@ -261,15 +257,13 @@ export class CoursesService {
           entityType: EntityType.course,
           entityId: course.id,
         };
-        await tx.auditEvent.createMany({
-          data: [
-            { ...audit, description: `Curso "${course.title}" creado` },
-            {
-              ...audit,
-              description: `Versión ${version.versionNumber} del curso "${course.title}" creada en borrador`,
-            },
-          ],
-        });
+        await recordAudits(tx, [
+          { ...audit, description: `Curso "${course.title}" creado` },
+          {
+            ...audit,
+            description: `Versión ${version.versionNumber} del curso "${course.title}" creada en borrador`,
+          },
+        ]);
         return {title: course.title, id: course.id};
       });
     } catch (error) {

@@ -22,6 +22,7 @@ import {
   TeamRoster,
 } from './assignment.types';
 import { MIN_DUE_NOTICE_HOURS, hasMinimumNotice } from './due-dates';
+import { recordAudit } from '../common/audit-events/record-audit';
 
 @Injectable()
 export class AssignmentsService {
@@ -246,14 +247,12 @@ export class AssignmentsService {
     { workspaceId, authorId, courseId, courseTitle, teamName }: AssignmentTarget,
     created: number,
   ): Promise<void> {
-    await tx.auditEvent.create({
-      data: {
-        workspaceId,
-        authorUserId: authorId,
-        entityType: EntityType.course,
-        entityId: courseId,
-        description: `Curso "${courseTitle}" asignado al equipo "${teamName}" (${created} miembros nuevos)`,
-      },
+    await recordAudit(tx, {
+      workspaceId,
+      authorUserId: authorId,
+      entityType: EntityType.course,
+      entityId: courseId,
+      description: `Curso "${courseTitle}" asignado al equipo "${teamName}" (${created} miembros nuevos)`,
     });
   }
 

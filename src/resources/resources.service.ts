@@ -18,6 +18,7 @@ import {
   UploadConfirmation,
 } from './resources.types';
 import { assertAllowedUpload, assertUploadMatches, normalizeFileName } from './upload-rules';
+import { recordAudit } from '../common/audit-events/record-audit';
 
 @Injectable()
 export class ResourcesService {
@@ -167,14 +168,12 @@ export class ResourcesService {
     tx: Prisma.TransactionClient,
     { target, userId, pending }: UploadConfirmation,
   ): Promise<void> {
-    await tx.auditEvent.create({
-      data: {
-        workspaceId: target.workspaceId,
-        authorUserId: userId,
-        entityType: EntityType.module,
-        entityId: target.moduleId,
-        description: `Archivo "${pending.originalName}" subido al módulo`,
-      },
+    await recordAudit(tx, {
+      workspaceId: target.workspaceId,
+      authorUserId: userId,
+      entityType: EntityType.module,
+      entityId: target.moduleId,
+      description: `Archivo "${pending.originalName}" subido al módulo`,
     });
   }
 
